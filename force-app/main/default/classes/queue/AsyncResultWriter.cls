@@ -12,6 +12,10 @@
  **/
 @SuppressWarnings('PMD.CognitiveComplexity,PMD.CyclomaticComplexity')
 public inherited sharing class AsyncResultWriter {
+    private static final Integer JOB_NAME_LENGTH = AsyncResult__c.JobName__c.getDescribe()
+        .getLength();
+    private static final Integer CHAIN_NAME_LENGTH = AsyncResult__c.ChainName__c.getDescribe()
+        .getLength();
     @TestVisible
     private static Integer dmlRowReserve = 200;
     private Map<String, Id> resultIdByCustomJobId = new Map<String, Id>();
@@ -421,8 +425,8 @@ public inherited sharing class AsyncResultWriter {
             CustomJobId__c = job.customJobId,
             ChainId__c = job.chainId,
             ClassName__c = job.className,
-            JobName__c = job.jobName,
-            ChainName__c = job.chainName,
+            JobName__c = job.jobName?.abbreviate(JOB_NAME_LENGTH),
+            ChainName__c = job.chainName?.abbreviate(CHAIN_NAME_LENGTH),
             ChainSequence__c = job.chainSequence,
             Priority__c = job.priority,
             ParentCustomJobId__c = job.parentCustomJobId,

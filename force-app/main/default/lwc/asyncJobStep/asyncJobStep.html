@@ -216,6 +216,11 @@
                     </dl>
                     <template lwc:if={showFailure}>
                         <div class="failbox" data-id="failbox">
+                            <template lwc:if={errorDetailsHidden}
+                                ><div data-id="hidden-error">
+                                    {hiddenErrorNotice}
+                                </div></template
+                            >
                             <template lwc:if={showOwnException}>
                                 <template lwc:if={step.exceptionType}
                                     ><div class="exception-type">
@@ -260,21 +265,23 @@
                                     <template lwc:if={group.message}
                                         ><code>{group.message}</code></template
                                     >
-                                    <div class="failed-group-links">
-                                        <span>Open result</span>
-                                        <template
-                                            for:each={group.links}
-                                            for:item="link"
-                                            ><a
-                                                key={link.key}
-                                                href={link.url}
-                                                data-id="failed-page-result"
-                                                target="_blank"
-                                                rel="noopener"
-                                                >{link.label}</a
-                                            ></template
-                                        >
-                                    </div>
+                                    <template lwc:if={canOpenResults}>
+                                        <div class="failed-group-links">
+                                            <span>Open result</span>
+                                            <template
+                                                for:each={group.links}
+                                                for:item="link"
+                                                ><a
+                                                    key={link.key}
+                                                    href={link.url}
+                                                    data-id="failed-page-result"
+                                                    target="_blank"
+                                                    rel="noopener"
+                                                    >{link.label}</a
+                                                ></template
+                                            >
+                                        </div>
+                                    </template>
                                 </div>
                             </template>
                             <template lwc:if={failedMoreLabel}
@@ -291,15 +298,17 @@
                             >
                         </ul>
                     </template>
-                    <div class="details-foot">
-                        <a
-                            href={resultUrl}
-                            data-id="open-result"
-                            target="_blank"
-                            rel="noopener"
-                            >{resultLinkLabel}</a
-                        >
-                    </div>
+                    <template lwc:if={canOpenResults}>
+                        <div class="details-foot">
+                            <a
+                                href={resultUrl}
+                                data-id="open-result"
+                                target="_blank"
+                                rel="noopener"
+                                >{resultLinkLabel}</a
+                            >
+                        </div>
+                    </template>
                 </div>
             </div>
         </template>

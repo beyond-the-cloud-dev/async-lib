@@ -3,8 +3,11 @@
  * Licensed under the MIT License (https://github.com/beyond-the-cloud-dev/async-lib/blob/main/LICENSE)
  *
  * v3.2.0
+ *
+ * Without sharing on purpose: results belong to whoever ran the job, and
+ * AsyncJobTimelineController checks the user can read the record before anything is read here.
  **/
-public with sharing class AsyncJobTimelineChains {
+public without sharing class AsyncJobTimelineChains {
     private static final Integer LINK_SCAN_LIMIT = 2000;
     private static final Datetime ALL_TIME = Datetime.newInstance(1970, 1, 1);
     private static final String STATUS_INFLIGHT = 'inflight';
@@ -44,8 +47,9 @@ public with sharing class AsyncJobTimelineChains {
                     FROM AsyncResultLink__c
                     WHERE Key__c = :recordId AND Source__c = :QueueableManager.SOURCE_SALESFORCE
                 )
-            WITH USER_MODE
+            WITH SYSTEM_MODE
             GROUP BY ChainId__c
+            ORDER BY MIN(CreatedDate) DESC
             LIMIT :LINK_SCAN_LIMIT
         ]) {
             chains.add(new ChainOrder(chain));
@@ -64,7 +68,7 @@ public with sharing class AsyncJobTimelineChains {
             SELECT ChainId__c chainId, Status__c status
             FROM AsyncResult__c
             WHERE ChainId__c IN :chainById.keySet()
-            WITH USER_MODE
+            WITH SYSTEM_MODE
             GROUP BY ChainId__c, Status__c
         ]) {
             chainById.get((String) row.get('chainId'))
@@ -169,12 +173,52 @@ public with sharing class AsyncJobTimelineChains {
                 Key__c = :recordId
                 AND Source__c = :QueueableManager.SOURCE_SALESFORCE
                 AND AsyncResult__r.CreatedDate < :cutoff
-            WITH USER_MODE
+            WITH SYSTEM_MODE
             LIMIT :LINK_SCAN_LIMIT
         ]) {
             older.add(link.AsyncResult__r.ChainId__c);
         }
         return older.size();
+    }
+
+    public static List<String> linkedTo(Id recordId, List<String> chainIds) {
+        List<String> linked = new List<String>();
+        for (AggregateResult chain : [
+            SELECT ChainId__c chainId
+            FROM AsyncResult__c
+            WHERE
+                ChainId__c IN :chainIds
+                AND Id IN (
+                    SELECT AsyncResult__c
+                    FROM AsyncResultLink__c
+                    WHERE Key__c = :recordId AND Source__c = :QueueableManager.SOURCE_SALESFORCE
+                )
+            WITH SYSTEM_MODE
+            GROUP BY ChainId__c
+        ]) {
+            linked.add((String) chain.get('chainId'));
+        }
+        return linked;
+    }
+
+    public static Boolean allInChainsLinkedTo(Id recordId, List<Id> resultIds) {
+        if (resultIds == null || resultIds.isEmpty()) {
+            return false;
+        }
+        Set<Id> uniqueResultIds = new Set<Id>(resultIds);
+        Set<String> chainIds = new Set<String>();
+        List<AsyncResult__c> found = [
+            SELECT ChainId__c
+            FROM AsyncResult__c
+            WHERE Id IN :uniqueResultIds
+            WITH SYSTEM_MODE
+        ];
+        for (AsyncResult__c result : found) {
+            chainIds.add(result.ChainId__c);
+        }
+        Boolean everyResultExists = found.size() == uniqueResultIds.size();
+        return everyResultExists &&
+            linkedTo(recordId, new List<String>(chainIds)).size() == chainIds.size();
     }
 
     public static List<String> slice(List<String> chainIds, Integer offset, Integer count) {

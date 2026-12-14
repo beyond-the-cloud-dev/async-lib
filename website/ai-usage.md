@@ -35,6 +35,7 @@ Names below are for a source deploy. On a packaged install prefix every class wi
 | `Async.getCurrentQueueableChainState()` | `Async.QueueableChainState` | every job in the chain and what runs next |
 | `Async.getQueueableChainSchedulableId()` | `Id` | the scheduled job id when the chain started through the 50-job overflow path |
 | `Async.Backoff.fixed(m)` / `.exponential(m)` / `.exponentialWithJitter(m)` | `Backoff` | the same three as `Backoff.*`, safe to call inside a `QueueableJob` subclass |
+| `((Callable) Type.forName(namespace, 'AsyncCallable').newInstance()).call(action, args)` | JSON `String` | only for code that cannot compile against Async Lib (another package, tooling): `describe` (version, actions, namespace, object names) and `requeue` (`resultIds`); see [AsyncCallable](/api/callable) |
 
 ## Builders
 
@@ -219,11 +220,12 @@ In tests, inject them: `AsyncMock.jobSettings(new List<QueueableJobSetting__mdt>
 One row per job, written after its last attempt, when `CreateResult__c` is on, a payload is
 stored, or the job is linked to a record; written at enqueue instead when `TrackJobProgress__c` is
 `Yes`. A batch writes one row per failed scope and nothing for a successful one. Read access through
-the `AsyncResultAccess` permission set (View All: every result in the org, the record page card is
-not a sharing boundary), which also covers `AsyncResultLink__c` (one row per result
-and linked record: `Key__c` indexed, `Source__c` `Salesforce` or whatever `linkExternalRecord`
-was given, `ObjectName__c`). The requeue actions on the record page need the
-`AsyncRequeue` custom permission from the `AsyncRequeueAccess` permission set.
+the `AsyncResultAccess` permission set (View All: every result in the org), which also covers
+`AsyncResultLink__c` (one row per result and linked record: `Key__c` indexed, `Source__c`
+`Salesforce` or whatever `linkExternalRecord` was given, `ObjectName__c`). The record page card
+needs only `AsyncTimelineViewer`: it shows the jobs of records the user can read, and why a job
+failed only with `AsyncTimelineErrorDetails` or read on the exception fields. The requeue actions
+need the `AsyncRequeue` custom permission from the `AsyncRequeueAccess` permission set.
 
 | Field | Holds |
 | ----- | ----- |
@@ -416,6 +418,9 @@ static void failsCleanly() {
 ## Gotchas
 
 Things that read as bugs and are not, and things agents get wrong on the first try.
+
+- **Code in the org calls `Async`, not `AsyncCallable`.** `AsyncCallable` exists for code that
+  cannot compile against Async Lib. It answers with a JSON string and throws on an unknown action.
 
 - **`retry(n)` throws at enqueue unless the job says what happens to its state.** Implement
   `Async.Retryable` or call `restoreStateOnRetry()`, one or the other. An empty `resetBeforeRetry`

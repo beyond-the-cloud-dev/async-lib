@@ -30,6 +30,7 @@ const mount = async (chain, props = {}) => {
     const el = createElement('c-async-job-sequence', { is: AsyncJobSequence });
     el.sequence = chain;
     el.canRequeue = true;
+    el.canOpenResults = true;
     el.defaultExpanded = true;
     Object.assign(el, props);
     document.body.appendChild(el);
@@ -425,6 +426,15 @@ describe('c-async-job-sequence', () => {
         po.byId('menu').dispatchEvent(new CustomEvent('select', { detail: { value: 'result' } }));
         expect(opened.mock.calls[0][0].detail.chainId).toBe('chain-failed');
         expect(result.mock.calls[0][0].detail.resultId).toBe(seq.steps[0].id);
+    });
+
+    it('offers no first result in any menu to a user who cannot open results', async () => {
+        const po = await mount(failedSequence(), { canOpenResults: false });
+        const resultItems = [...po.el.shadowRoot.querySelectorAll('lightning-menu-item')].filter(
+            item => item.value === 'result'
+        );
+        expect(resultItems).toHaveLength(0);
+        expect(po.steps.every(stepCard => stepCard.canOpenResults === false)).toBe(true);
     });
 
     it('forwards a replay link from a step', async () => {

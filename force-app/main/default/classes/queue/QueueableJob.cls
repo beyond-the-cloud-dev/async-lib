@@ -401,6 +401,8 @@ public without sharing abstract class QueueableJob implements Queueable, Compara
         copy.dependencies = deepCopyOf(this.dependencies);
         copy.failure = deepCopyOf(this.failure);
         copy.addedByCustomJobId = this.addedByCustomJobId;
+        copy.links = this.links?.clone();
+        copy.recordLinksWritten = this.recordLinksWritten;
         return copy;
     }
 

@@ -145,11 +145,13 @@
                                 label="Chain map"
                                 prefix-icon-name="utility:hierarchy"
                             ></lightning-menu-item>
-                            <lightning-menu-item
-                                value="result"
-                                label="Open first result"
-                                prefix-icon-name="utility:open"
-                            ></lightning-menu-item>
+                            <template lwc:if={canOpenResults}>
+                                <lightning-menu-item
+                                    value="result"
+                                    label="Open first result"
+                                    prefix-icon-name="utility:open"
+                                ></lightning-menu-item>
+                            </template>
                             <lightning-menu-item
                                 value="copy"
                                 label="Copy chain id"
@@ -176,11 +178,13 @@
                                 label="Chain map"
                                 prefix-icon-name="utility:hierarchy"
                             ></lightning-menu-item>
-                            <lightning-menu-item
-                                value="result"
-                                label="Open first result"
-                                prefix-icon-name="utility:open"
-                            ></lightning-menu-item>
+                            <template lwc:if={canOpenResults}>
+                                <lightning-menu-item
+                                    value="result"
+                                    label="Open first result"
+                                    prefix-icon-name="utility:open"
+                                ></lightning-menu-item>
+                            </template>
                             <lightning-menu-item
                                 value="copy"
                                 label="Copy chain id"
@@ -202,11 +206,13 @@
                             label="Chain map"
                             prefix-icon-name="utility:hierarchy"
                         ></lightning-menu-item>
-                        <lightning-menu-item
-                            value="result"
-                            label="Open first result"
-                            prefix-icon-name="utility:open"
-                        ></lightning-menu-item>
+                        <template lwc:if={canOpenResults}>
+                            <lightning-menu-item
+                                value="result"
+                                label="Open first result"
+                                prefix-icon-name="utility:open"
+                            ></lightning-menu-item>
+                        </template>
                         <lightning-menu-item
                             value="copy"
                             label="Copy chain id"
@@ -251,6 +257,7 @@
                                     row={view.row}
                                     name-by-custom-job-id={nameByCustomJobId}
                                     can-requeue={canRequeue}
+                                    can-open-results={canOpenResults}
                                     chain-in-flight={isInFlight}
                                     is-new={view.isNew}
                                     is-changed={view.isChanged}

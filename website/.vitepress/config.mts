@@ -168,7 +168,8 @@ export default defineConfig({
           { text: 'Chunk', link: '/api/chunk' },
           { text: 'Batchable', link: '/api/batchable' },
           { text: 'Schedulable', link: '/api/schedulable' },
-          { text: 'AsyncMock', link: '/api/async-mock' }
+          { text: 'AsyncMock', link: '/api/async-mock' },
+          { text: 'AsyncCallable', link: '/api/callable' }
         ]
       },
       {

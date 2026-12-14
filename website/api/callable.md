@@ -1,0 +1,89 @@
+# AsyncCallable
+
+Apex class `AsyncCallable.cls`.
+
+`AsyncCallable` is the way in for code that cannot compile against Async Lib: Apex Fluently,
+other managed packages, tooling. It implements `System.Callable`, so the caller finds it by name at
+runtime and never needs a package dependency.
+
+Code in your own org does not need it. Call `Async` directly.
+
+## Calling it
+
+```apex
+Callable async = (Callable) Type.forName('btcdev', 'AsyncCallable').newInstance();
+String answer = (String) async.call('requeue', new Map<String, Object>{ 'resultIds' => resultIds });
+RequeueOutcome outcome = (RequeueOutcome) JSON.deserialize(answer, RequeueOutcome.class);
+```
+
+- The namespace is `btcdev` on the package and empty on a source deploy:
+  `Type.forName('', 'AsyncCallable')`. A source deploy into an org with its own namespace uses
+  that namespace.
+- Arguments go in as a plain map. Ids can be `List<Id>`, `Set<Id>` or `List<String>`.
+- Every answer is a JSON string. Deserialize it into your own class. Keys you do not declare are
+  ignored, so a newer Async Lib that adds a key does not break you.
+- Errors are thrown, not returned. An unknown action, a missing argument or one that cannot be read
+  throws `IllegalArgumentException` naming it. Anything `Async` itself throws comes through as is.
+- `AsyncCallable` checks no permissions, same as `Async`. Whoever calls it decides who may.
+- It runs with the caller's sharing (`inherited sharing`), same as `Async`.
+
+Before calling an action, check that `describe` lists it. An org on an older Async Lib does not
+have it, and an org on Async Lib before 3.3.0 has no `AsyncCallable` at all: `Type.forName`
+returns `null`.
+
+## Actions
+
+### describe
+
+What this install is and what it can do. No arguments.
+
+```json
+{
+  "version": "3.3.0",
+  "actions": ["describe", "requeue"],
+  "namespace": "btcdev",
+  "objects": {
+    "AsyncResult__c": "btcdev__AsyncResult__c",
+    "AsyncResultLink__c": "btcdev__AsyncResultLink__c",
+    "QueueableJobSetting__mdt": "btcdev__QueueableJobSetting__mdt"
+  }
+}
+```
+
+| Key | Holds |
+| --- | ----- |
+| `version` | the Async Lib version |
+| `actions` | every action this install accepts, sorted |
+| `namespace` | `btcdev`, empty on a source deploy, or the org's own namespace |
+| `objects` | the API name of each object in this install, to build dynamic SOQL with |
+
+### requeue
+
+`Async.requeue(Set<Id> resultIds)`: replays failed and skipped jobs from their `AsyncResult__c`
+records. See [Requeue](/features/requeue).
+
+| Argument | Type | |
+| -------- | ---- | - |
+| `resultIds` | ids of `AsyncResult__c` records | required, not empty |
+
+```json
+{
+  "requeued": ["a0X000000000001AAA"],
+  "skipReasonByResultId": { "a0X000000000002AAA": "No payload was stored for this job, so there is nothing to replay. ..." },
+  "droppedDependencyByResultId": {},
+  "chainId": "a5c1f0e2-..."
+}
+```
+
+| Key | Holds |
+| --- | ----- |
+| `requeued` | the results that were replayed |
+| `skipReasonByResultId` | why a result was not replayed |
+| `droppedDependencyByResultId` | a `dependsOn` that could not be rebuilt, by result |
+| `chainId` | the chain the replays run in, `null` when nothing was replayed |
+
+## Compatibility
+
+Action names and keys are only ever added. None is renamed, removed or given a new type or
+meaning, and the same goes for the fields of `AsyncResult__c` and `AsyncResultLink__c`, so a caller
+written today keeps working on later versions.

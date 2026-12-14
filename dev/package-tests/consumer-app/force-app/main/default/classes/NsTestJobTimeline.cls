@@ -101,6 +101,96 @@ public class NsTestJobTimeline {
     }
 
     @IsTest
+    static void shouldKeepTheChainGoingWithANameLongerThanItsField() {
+        btcdev.AsyncMock.jobSettings(
+            new List<btcdev__QueueableJobSetting__mdt>{
+                new btcdev__QueueableJobSetting__mdt(
+                    btcdev__QueueableJobName__c = 'All',
+                    btcdev__CreateResult__c = true
+                )
+            }
+        );
+
+        Test.startTest();
+        btcdev.Async.queueable(new TaggedJob('A'))
+            .name('x'.repeat(120))
+            .chain(new TaggedJob('B'))
+            .enqueue();
+        Test.stopTest();
+
+        System.assertEquals(new List<String>{ 'A', 'B' }, runOrder);
+        btcdev__AsyncResult__c named = [
+            SELECT btcdev__JobName__c
+            FROM btcdev__AsyncResult__c
+            WHERE btcdev__JobName__c != NULL
+            LIMIT 1
+        ];
+        System.assertEquals(80, named.btcdev__JobName__c.length());
+    }
+
+    @IsTest
+    static void shouldGiveTheViewerPermissionSetTheCardAndNoResultObjects() {
+        Id viewerId = [
+            SELECT Id
+            FROM PermissionSet
+            WHERE Name = 'AsyncTimelineViewer' AND NamespacePrefix = 'btcdev'
+        ]
+        .Id;
+        Id controllerId = [
+            SELECT Id
+            FROM ApexClass
+            WHERE Name = 'AsyncJobTimelineController' AND NamespacePrefix = 'btcdev'
+        ]
+        .Id;
+
+        System.assertEquals(
+            1,
+            [
+                SELECT COUNT()
+                FROM SetupEntityAccess
+                WHERE ParentId = :viewerId AND SetupEntityId = :controllerId
+            ],
+            'The card controller.'
+        );
+        System.assertEquals(
+            0,
+            [
+                SELECT COUNT()
+                FROM ObjectPermissions
+                WHERE
+                    ParentId = :viewerId
+                    AND SobjectType IN ('btcdev__AsyncResult__c', 'btcdev__AsyncResultLink__c')
+            ],
+            'No access to results outside the card.'
+        );
+    }
+
+    @IsTest
+    static void shouldGrantTheErrorDetailsCustomPermissionFromItsPermissionSet() {
+        Id errorDetailsId = [
+            SELECT Id
+            FROM PermissionSet
+            WHERE Name = 'AsyncTimelineErrorDetails' AND NamespacePrefix = 'btcdev'
+        ]
+        .Id;
+        Id customPermissionId = [
+            SELECT Id
+            FROM CustomPermission
+            WHERE DeveloperName = 'AsyncTimelineErrorDetails' AND NamespacePrefix = 'btcdev'
+        ]
+        .Id;
+
+        System.assertEquals(
+            1,
+            [
+                SELECT COUNT()
+                FROM SetupEntityAccess
+                WHERE ParentId = :errorDetailsId AND SetupEntityId = :customPermissionId
+            ]
+        );
+    }
+
+    @IsTest
     static void shouldLinkRecordsFromInsideWork() {
         Account linked = new Account(Name = 'NS-RUNTIME');
         insert linked;

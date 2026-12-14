@@ -19,7 +19,7 @@ If you installed the [unlocked package](/introduction/packaged-install), this pa
 | Classes | `Async`, `QueueableJob`, `ChunkJob`, `AsyncMock`, the builders, and their tests |
 | Object | `AsyncResult__c` with every field and its page layout |
 | Custom Metadata | `QueueableJobSetting__mdt`, its layout, and one record named `All` |
-| Permission set | `AsyncResultAccess` |
+| Permission sets | `AsyncResultAccess`, `AsyncTimelineViewer`, `AsyncTimelineErrorDetails`, `AsyncRequeueAccess` |
 
 All of it `public`, in your default namespace: `Async.queueable(...)`, `extends QueueableJob`,
 `AsyncResult__c`.
@@ -92,8 +92,9 @@ are not in the repository and are untouched either way.
 
 ## After the deploy
 
-1. Assign `AsyncResultAccess` to whoever should read `AsyncResult__c` in the UI or in reports. The
-   framework writes those records in system context and does not need it.
+1. Assign `AsyncResultAccess` to whoever should read `AsyncResult__c` in the UI or in reports, and
+   `AsyncTimelineViewer` to whoever only needs the `Async Jobs` record page card. The framework
+   writes those records in system context and does not need either.
 2. Open `QueueableJobSetting__mdt` and decide what `All` should say. Nothing is on by default: no
    result rows, no retry, no logger, no payload storage. See
    [Configuration Safety](/features/configuration-safety) for what a wrong value does.

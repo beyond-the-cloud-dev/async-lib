@@ -173,7 +173,9 @@ Async.chunk(new StageOneJob(), firstSource)
 
 Priority still decides who goes first. A job added while the run is in flight with
 a higher priority runs before the next page, then the run resumes. A job of equal
-or lower priority (or no priority at all) waits for the whole run.
+or lower priority (or no priority at all) waits for the whole run. That goes for a
+job that `dependsOn` the run too: with a higher priority it can run before the
+remaining pages, so leave the priority off when it has to wait for every page.
 
 ```apex
 public class AccountRecalcJob extends ChunkJob implements Async.ChunkResettable {

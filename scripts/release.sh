@@ -4,8 +4,9 @@ set -euo pipefail
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$PROJECT_ROOT"
 
-# The CLI's update banner goes to stderr; the `--json 2>&1` calls below would feed
-# it to jq, which then fails to parse. Suppress it (same guard as dev/package-tests/run.sh).
+# sf --json writes results and errors to stdout. Only stdout may feed jq:
+# stderr carries the update banner and Node warnings, which break the parse.
+# `|| true` on those calls lets a failure reach the message below instead of set -e.
 export SF_SKIP_NEW_VERSION_CHECK=true
 
 # sf package version create resolves the dev hub from config, which is not set in
@@ -80,13 +81,14 @@ echo ""
 # ─────────────────────────────────────────────────
 step "Step 1/5 — Running Apex Tests"
 
-TEST_OUTPUT=$(sf apex run test --tests AsyncTest --code-coverage --result-format json --wait 10 --json 2>&1)
+TEST_OUTPUT=$(sf apex run test --tests AsyncTest --code-coverage --result-format json --wait 10 --json) || true
 TEST_OUTCOME=$(echo "$TEST_OUTPUT" | jq -r '.result.summary.outcome')
 TEST_PASS_RATE=$(echo "$TEST_OUTPUT" | jq -r '.result.summary.passRate')
 TEST_COVERAGE=$(echo "$TEST_OUTPUT" | jq -r '.result.summary.orgWideCoverage')
 TESTS_RAN=$(echo "$TEST_OUTPUT" | jq -r '.result.summary.testsRan')
 
 if [ "$TEST_OUTCOME" != "Passed" ]; then
+    echo "$TEST_OUTPUT" | jq -r '.message // empty, (.result.tests[]? | select(.Outcome == "Fail") | "  - \(.MethodName): \(.Message)")'
     fail "Tests failed! Pass rate: $TEST_PASS_RATE ($TESTS_RAN tests)"
 fi
 
@@ -189,7 +191,7 @@ PKG_OUTPUT=$(sf package version create \
     --wait 20 \
     --code-coverage \
     "${devhub_arg[@]}" \
-    --json 2>&1)
+    --json) || true
 
 PKG_STATUS=$(echo "$PKG_OUTPUT" | jq -r '.status')
 if [ "$PKG_STATUS" != "0" ]; then
@@ -229,7 +231,7 @@ PROMOTE_OUTPUT=$(sf package version promote \
     --package "$SUBSCRIBER_PKG_VERSION_ID" \
     --no-prompt \
     "${devhub_arg[@]}" \
-    --json 2>&1)
+    --json) || true
 if [ "$(echo "$PROMOTE_OUTPUT" | jq -r '.status')" != "0" ]; then
     echo "$PROMOTE_OUTPUT" | jq -r '.message // "Unknown error"'
     fail "Promotion failed. The version is built and verified, but production orgs cannot install it yet."

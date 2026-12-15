@@ -144,6 +144,7 @@ export default defineConfig({
         collapsed: false,
         items: [
           { text: 'Getting Started', link: '/getting-started' },
+          { text: 'AI Skills', link: '/ai-skills' },
           { text: 'For AI Agents', link: '/ai-usage' },
           {
             text: 'Standard Apex vs Async Lib',

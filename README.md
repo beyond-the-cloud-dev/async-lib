@@ -74,6 +74,16 @@ sf project deploy start --source-dir force-app --target-org your-org
 
 No namespace, nothing extra to set up, upgrades by redeploying the next tag. Guide: [Deploying the Source](https://async.beyondthecloud.dev/introduction/source-deploy).
 
+## AI Skills
+
+Skills that teach AI coding agents (Claude Code, Cursor, Codex, GitHub Copilot) how to write jobs, chains, retries and chunk jobs, and how to test them:
+
+```bash
+npx skills add beyond-the-cloud-dev/async-lib
+```
+
+The files are in [`skills`](./skills). Read more in the [documentation](https://async.beyondthecloud.dev/ai-skills).
+
 ## What's in this repo
 
 | Folder | For | What it is |

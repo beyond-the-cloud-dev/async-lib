@@ -1,22 +1,16 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useData } from 'vitepress';
-import { VPLink } from 'vitepress/theme';
 import { data } from '../ai-skill-example.data.mjs';
 
 const { page } = useData();
-// The skills cover the latest version, so archived home pages don't show them
+// The skills cover the latest version, so archived pages don't show them
 const isArchived = computed(() =>
   /^(versions\/)?\d+\.\d+/.test(page.value.relativePath)
 );
 
 const active = ref(0);
-const copied = ref(false);
 const example = computed(() => data.examples[active.value]);
-const command = computed(
-  () => `npx skills add beyond-the-cloud-dev/${example.value.repo}`
-);
-let copyTimer;
 
 // The server renders the finished run, so the code is there without JavaScript
 const step = ref('done');
@@ -81,7 +75,7 @@ function play() {
   });
 }
 
-// Plays once, when the prompt scrolls into the upper part of the window
+// Plays once, when the whole prompt is on the screen
 function watchScroll() {
   if (!box.value) return;
 
@@ -89,7 +83,7 @@ function watchScroll() {
 
   if (document.documentElement.scrollHeight <= window.innerHeight + 1) {
     finish();
-  } else if (top < window.innerHeight * 0.6) {
+  } else if (top < window.innerHeight * 0.85) {
     stopWatching();
     play();
   } else if (top < window.innerHeight && step.value === 'done') {
@@ -103,6 +97,8 @@ function stopWatching() {
 }
 
 onMounted(() => {
+  document.addEventListener('click', trackInstall);
+
   isCalm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (isCalm) return;
 
@@ -114,7 +110,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   stopWatching();
   clear();
-  clearTimeout(copyTimer);
+  document.removeEventListener('click', trackInstall);
 });
 
 function playOrSkip() {
@@ -128,23 +124,19 @@ async function show(index) {
   clear();
   if (!isCalm) empty();
   active.value = index;
-  copied.value = false;
   await nextTick();
   play();
 }
 
-async function copy() {
-  try {
-    await navigator.clipboard.writeText(command.value);
-  } catch {
-    return;
-  }
-  copied.value = true;
-  clearTimeout(copyTimer);
-  copyTimer = setTimeout(() => (copied.value = false), 1600);
-  window.gtag?.('event', 'copy_skill_install', {
-    library: example.value.repo
-  });
+// Sends a GA event when someone copies the install command from the page
+function trackInstall(event) {
+  const block = event.target.closest?.('button.copy')?.parentElement;
+  const command = block?.querySelector('pre code')?.textContent ?? '';
+  const library = command.match(
+    /skills add beyond-the-cloud-dev\/([\w-]+)/
+  )?.[1];
+
+  if (library) window.gtag?.('event', 'copy_skill_install', { library });
 }
 </script>
 
@@ -154,18 +146,6 @@ async function copy() {
       <div>
         <h2 id="ai-skills" class="title">{{ data.title }}</h2>
         <p class="intro">{{ data.intro }}</p>
-      </div>
-
-      <div class="actions">
-        <div class="command">
-          <code><span aria-hidden="true">$ </span>{{ command }}</code>
-          <button type="button" aria-label="Copy the command" @click="copy">
-            <span aria-live="polite">{{ copied ? 'Copied' : 'Copy' }}</span>
-          </button>
-        </div>
-        <VPLink class="more" :href="data.installLink">
-          How to install <span aria-hidden="true">→</span>
-        </VPLink>
       </div>
 
       <div
@@ -271,7 +251,8 @@ async function copy() {
   --accent: #00739e;
   --accent-soft: #d9f0fa;
   --line: var(--vp-c-border);
-  padding: 0 24px 64px;
+  margin: 40px 0 48px;
+  container-type: inline-size;
 }
 
 .dark .ai-skills {
@@ -283,8 +264,6 @@ async function copy() {
   display: flex;
   flex-direction: column;
   gap: 20px;
-  max-width: 1152px;
-  margin: 0 auto;
 }
 
 .ai-skills .title {
@@ -613,89 +592,40 @@ async function copy() {
   display: none;
 }
 
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px 24px;
-}
-
-.command {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-  max-width: 100%;
-  padding: 4px 4px 4px 16px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-}
-
-.ai-skills .command code {
-  min-width: 0;
-  overflow-x: auto;
-  padding: 0;
-  background: transparent;
-  font-family: var(--vp-font-family-mono);
-  font-size: 14px;
-  line-height: 24px;
-  white-space: nowrap;
-  color: var(--vp-c-text-1);
-}
-
-.command code span {
-  color: var(--vp-c-text-2);
-}
-
-.command button {
-  flex: none;
-  min-width: 76px;
-  min-height: 44px;
-  padding: 0 14px;
-  border-radius: 6px;
-  background: var(--vp-button-alt-bg);
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--vp-button-alt-text);
-}
-
-.command button:hover {
-  background: var(--vp-button-alt-hover-bg);
-}
-
-.ai-skills .more {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  font-size: 14px;
-  font-weight: 600;
-  text-decoration: none;
-  color: var(--accent);
-}
-
-.ai-skills .more:hover {
-  text-decoration: underline;
-}
-
-/* Placed in the page content, which has its own side padding */
-.vp-doc .ai-skills {
-  padding: 64px 0 0;
-}
-
-@media (min-width: 640px) {
-  .ai-skills {
-    padding: 0 48px 64px;
-  }
-}
-
-@media (min-width: 960px) {
-  .ai-skills {
-    padding: 0 64px 64px;
-  }
-
+@container (min-width: 1000px) {
   .panels {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+
+  /* Fits the longest line of the examples */
+  .panel :deep(div[class*='language-'] code) {
+    font-size: 12.5px;
+  }
+}
+</style>
+
+<style>
+/* The AI Skills page has no outline, so the example gets the full width and the text stays readable */
+.ai-skills-page .vp-doc > div > :is(p, ul, ol, div[class*='language-']) {
+  max-width: 688px;
+}
+
+.ai-skills-page .vp-doc a[href*='/tree/main/skills/'] {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.ai-skills-page .vp-doc a[href*='/tree/main/skills/']::before {
+  content: '';
+  flex: none;
+  width: 18px;
+  height: 18px;
+  background: currentColor;
+  -webkit-mask: var(--github-icon) center / contain no-repeat;
+  mask: var(--github-icon) center / contain no-repeat;
+  --github-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12'/%3E%3C/svg%3E");
 }
 </style>

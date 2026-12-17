@@ -1,5 +1,7 @@
 ---
 description: Free skills that teach AI coding agents how to write jobs, chains, retries and chunk jobs, and how to test them with Async Lib.
+aside: false
+pageClass: ai-skills-page
 ---
 
 # AI Skills
@@ -8,12 +10,16 @@ Skills are short guides for AI coding agents, such as Claude Code, Cursor, Codex
 
 They are free and open source (MIT), like the library.
 
-| Skill | What it helps with |
-| --- | --- |
-| `async-lib-jobs` | Jobs, chains, retries, chunk jobs and schedules |
-| `async-lib-testing` | Testing jobs, failures and finalizers |
+| Skill | What it helps with | Source |
+| --- | --- | --- |
+| `async-lib-jobs` | Jobs, chains, retries, chunk jobs and schedules | [GitHub](https://github.com/beyond-the-cloud-dev/async-lib/tree/main/skills/async-lib-jobs) |
+| `async-lib-testing` | Testing jobs, failures and finalizers | [GitHub](https://github.com/beyond-the-cloud-dev/async-lib/tree/main/skills/async-lib-testing) |
 
-[See the files on GitHub](https://github.com/beyond-the-cloud-dev/async-lib/tree/main/skills)
+<llm-exclude>
+
+<AiSkillExample />
+
+</llm-exclude>
 
 ## Install
 

@@ -22,6 +22,7 @@ const mount = async (row, props = {}) => {
     el.row = row;
     el.nameByCustomJobId = { c1: 'Create invoice' };
     el.canRequeue = true;
+    el.canOpenResults = true;
     Object.assign(el, props);
     document.body.appendChild(el);
     await flushPromises();
@@ -154,6 +155,77 @@ describe('c-async-job-step', () => {
         it('says the footer link opens the first page', async () => {
             const po = await opened(chunkRunFailing([7]));
             expect(po.byId('open-result').textContent).toBe('Open first page result AR-1');
+        });
+
+        it('says a page failed, without links or error, to a user who may not see more', async () => {
+            const row = rowOf(
+                [1, 2].map(number =>
+                    step({
+                        id: `result-${number}`,
+                        customJobId: `p${number}`,
+                        chunkRunId: 'run',
+                        chunkPage: number,
+                        chunkPages: 2,
+                        status: number === 2 ? 'FAILED' : 'COMPLETED',
+                        errorDetailsHidden: number === 2
+                    })
+                )
+            );
+            const po = await mount(row, { canOpenResults: false });
+            po.byId('expand').click();
+            await flushPromises();
+            expect(po.byId('failed-group-title').textContent).toBe('Page 2 failed');
+            expect(po.byId('hidden-error').textContent).toContain('Contact your admin');
+            expect(po.all('[data-id="failed-page-result"]')).toHaveLength(0);
+            expect(po.byId('open-result')).toBeNull();
+        });
+    });
+
+    describe('for a user who may not see why a job failed', () => {
+        const failedWithoutDetails = () =>
+            rowOf([
+                step({
+                    chainSequence: 1,
+                    status: 'FAILED',
+                    errorDetailsHidden: true,
+                    requeueStatus: 'Stored'
+                })
+            ]);
+
+        it('says the job failed and to contact an admin', async () => {
+            const po = await mount(failedWithoutDetails(), { canOpenResults: false });
+            po.byId('expand').click();
+            await flushPromises();
+            expect(po.byId('failbox')).not.toBeNull();
+            expect(po.byId('hidden-error').textContent).toContain(
+                'This job failed. Contact your admin for details.'
+            );
+            expect(po.byId('exception')).toBeNull();
+            expect(po.byId('retry-history')).toBeNull();
+        });
+
+        it('offers no link to the result record', async () => {
+            const po = await mount(failedWithoutDetails(), { canOpenResults: false });
+            po.byId('expand').click();
+            await flushPromises();
+            expect(po.byId('open-result')).toBeNull();
+        });
+
+        it('shows no notice on a failure whose details came back', async () => {
+            const po = await mount(
+                rowOf([
+                    step({
+                        chainSequence: 1,
+                        status: 'FAILED',
+                        exceptionType: 'System.DmlException',
+                        exceptionMessage: 'Insert failed'
+                    })
+                ])
+            );
+            po.byId('expand').click();
+            await flushPromises();
+            expect(po.byId('hidden-error')).toBeNull();
+            expect(po.byId('exception').textContent).toBe('Insert failed');
         });
     });
 

@@ -17,8 +17,8 @@
 #   ASYNC_LIB_NS_SCRATCH_ALIAS    (default: async-lib-btcdev-scratch - overrides namespaced alias)
 set -euo pipefail
 
-# The CLI's update banner goes to stderr; `2>&1` captures on --json calls feed
-# it to jq, which then fails to parse. Suppress it.
+# sf --json writes results and errors to stdout. Only stdout may feed jq:
+# stderr carries the update banner and Node warnings, which break the parse.
 export SF_SKIP_NEW_VERSION_CHECK=true
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -112,7 +112,7 @@ ensure_one() {
 
     echo "▸ [$type] creating scratch via devhub '${devhub:-sf config target-dev-hub}' (duration: ${days}d)"
     local create_json status
-    create_json="$(sf org create scratch "${create_args[@]}" 2>&1)"
+    create_json="$(sf org create scratch "${create_args[@]}")" || true
     status="$(echo "$create_json" | jq -r '.status // 1')"
     if [ "$status" != "0" ]; then
       echo "ERROR: scratch create failed for '$alias'" >&2

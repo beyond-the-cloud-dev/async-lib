@@ -17,11 +17,15 @@
 private class AsyncJobTimelineControllerTest {
     private static final String RESULT_ACCESS = 'AsyncResultAccess';
     private static final String REQUEUE_ACCESS = 'AsyncRequeueAccess';
+    private static final String VIEWER_ACCESS = 'AsyncTimelineViewer';
+    private static final String ERROR_DETAILS_ACCESS = 'AsyncTimelineErrorDetails';
     private static final String OPERATOR_ALIAS = 'tlop';
+    private static final String VIEWER_ALIAS = 'tlview';
 
     @TestSetup
-    private static void createOperator() {
+    private static void createOperatorAndViewer() {
         userWith(OPERATOR_ALIAS, new List<String>{ RESULT_ACCESS, REQUEUE_ACCESS });
+        userWith(VIEWER_ALIAS, new List<String>{ VIEWER_ACCESS });
     }
 
     @IsTest
@@ -409,6 +413,19 @@ private class AsyncJobTimelineControllerTest {
     }
 
     @IsTest
+    private static void shouldChangeTheFingerprintWhenAStepGetsAnExternalLink() {
+        Account order = new Account(Name = 'Order');
+        insert order;
+        AsyncResult__c step = seedChain(order, 'running', null, 1, System.now())[0];
+        AsyncJobTimelineController.TimelinePage page = loadAsOperator(order.Id, 7, 10, 0);
+
+        insert linkOf(step, '4711', 'NetSuite');
+        AsyncJobTimelineController.PollResult polled = pollAsOperator(order.Id, 'running');
+
+        Assert.areNotEqual(page.fingerprint, polled.fingerprint);
+    }
+
+    @IsTest
     private static void shouldChangeTheFingerprintWhenANewChainIsLinked() {
         Account order = new Account(Name = 'Order');
         insert order;
@@ -431,7 +448,7 @@ private class AsyncJobTimelineControllerTest {
 
         System.runAs(viewer) {
             try {
-                AsyncJobTimelineController.requeue(new List<Id>{ step.Id });
+                AsyncJobTimelineController.requeue(order.Id, new List<Id>{ step.Id });
             } catch (AuraHandledException ex) {
                 message = ex.getMessage();
             }
@@ -445,19 +462,12 @@ private class AsyncJobTimelineControllerTest {
         User operator = operator();
         Account order = new Account(Name = 'Order');
         insert order;
-        AsyncResult__c step = seedChain(order, 'failed', null, 1, System.now())[0];
-        TimelineRequeueJob job = new TimelineRequeueJob();
-        job.tag = 'REPLAYED';
-        step.ClassName__c = job.className;
-        step.JobPayload__c = JobPayload.forJob(job);
-        step.PayloadSize__c = step.JobPayload__c.length();
-        step.RequeueStatus__c = AsyncRequeue.STATUS_STORED;
-        update step;
+        AsyncResult__c step = replayableStepOf(order);
 
         AsyncJobTimelineController.RequeueOutcome outcome;
         System.runAs(operator) {
             Test.startTest();
-            outcome = AsyncJobTimelineController.requeue(new List<Id>{ step.Id });
+            outcome = AsyncJobTimelineController.requeue(order.Id, new List<Id>{ step.Id });
             Test.stopTest();
         }
 
@@ -467,16 +477,61 @@ private class AsyncJobTimelineControllerTest {
     }
 
     @IsTest
-    private static void shouldExplainMissingAccessToResults() {
-        User outsider = userWith('tlout', new List<String>());
+    private static void shouldLetAViewerWithoutResultAccessRequeueFromTheCard() {
+        User viewerWhoMayRequeue = userWith(
+            'tlrqo',
+            new List<String>{ VIEWER_ACCESS, REQUEUE_ACCESS }
+        );
         Account order = new Account(Name = 'Order');
         insert order;
-        seedChain(order, 'hidden', null, 1, System.now());
+        AsyncResult__c step = replayableStepOf(order);
+        Boolean viewerCanReadResults;
+
+        AsyncJobTimelineController.RequeueOutcome outcome;
+        System.runAs(viewerWhoMayRequeue) {
+            viewerCanReadResults = Schema.SObjectType.AsyncResult__c.isAccessible();
+            Test.startTest();
+            outcome = AsyncJobTimelineController.requeue(order.Id, new List<Id>{ step.Id });
+            Test.stopTest();
+        }
+
+        Assert.isFalse(viewerCanReadResults, 'The viewer holds no object access to results.');
+        Assert.areEqual(new List<Id>{ step.Id }, outcome.requeued);
+        Assert.areEqual(1, [SELECT COUNT() FROM Account WHERE Name = 'REPLAYED']);
+        Assert.areEqual(
+            AsyncRequeue.STATUS_REQUEUED,
+            [SELECT RequeueStatus__c FROM AsyncResult__c WHERE Id = :step.Id].RequeueStatus__c
+        );
+    }
+
+    @IsTest
+    private static void shouldRefuseToLoadARecordTheUserCannotRead() {
+        Id unreadable = recordAViewerCannotRead();
+        seedChain(unreadable, 'hidden', null, 1, System.now());
         String message;
 
-        System.runAs(outsider) {
+        System.runAs(viewer()) {
             try {
-                AsyncJobTimelineController.load(request(order.Id, 7, 10, 0, null));
+                AsyncJobTimelineController.load(request(unreadable, 7, 10, 0, null));
+            } catch (AuraHandledException ex) {
+                message = ex.getMessage();
+            }
+        }
+
+        Assert.areEqual(
+            AsyncJobTimelineController.ERROR_MESSAGE_NO_ACCESS,
+            message,
+            'Same message as no permission, so it does not confirm the record exists.'
+        );
+    }
+
+    @IsTest
+    private static void shouldRefuseToLoadWithoutARecord() {
+        String message;
+
+        System.runAs(viewer()) {
+            try {
+                AsyncJobTimelineController.load(request(null, 7, 10, 0, null));
             } catch (AuraHandledException ex) {
                 message = ex.getMessage();
             }
@@ -485,8 +540,243 @@ private class AsyncJobTimelineControllerTest {
         Assert.areEqual(AsyncJobTimelineController.ERROR_MESSAGE_NO_ACCESS, message);
     }
 
+    @IsTest
+    private static void shouldShowAViewerTheChainsOfARecordTheyCanRead() {
+        Account order = new Account(Name = 'Order');
+        insert order;
+        markFailed(seedChain(order, 'failing', 'Order pipeline', 2, System.now())[1]);
+
+        AsyncJobTimelineController.TimelinePage page = loadAs(viewer(), order.Id);
+
+        Assert.areEqual(1, page.sequences.size());
+        Assert.areEqual('Order pipeline', page.sequences[0].name);
+        Assert.areEqual(2, page.sequences[0].steps.size());
+        Assert.areEqual(QueueableManager.STATUS_FAILED, page.sequences[0].steps[1].status);
+        Assert.isFalse(page.canOpenResults);
+        Assert.isFalse(page.canRequeue);
+    }
+
+    @IsTest
+    private static void shouldNotReturnWhyAJobFailedToAViewerWithoutErrorDetails() {
+        Account order = new Account(Name = 'Order');
+        insert order;
+        markFailed(seedChain(order, 'failing', null, 1, System.now())[0]);
+
+        AsyncJobTimelineController.Step step = loadAs(viewer(), order.Id).sequences[0].steps[0];
+
+        Assert.isTrue(step.errorDetailsHidden, 'The card says the job failed and to ask an admin.');
+        Assert.isNull(step.exceptionType);
+        Assert.isNull(step.exceptionMessage);
+        Assert.isNull(step.retryHistory, 'Retry history carries the exception text too.');
+    }
+
+    @IsTest
+    private static void shouldNotFlagHiddenErrorDetailsOnAJobThatDidNotFail() {
+        Account order = new Account(Name = 'Order');
+        insert order;
+        seedChain(order, 'fine', null, 1, System.now());
+
+        AsyncJobTimelineController.Step step = loadAs(viewer(), order.Id).sequences[0].steps[0];
+
+        Assert.isFalse(step.errorDetailsHidden);
+    }
+
+    @IsTest
+    private static void shouldReturnWhyAJobFailedToAViewerWithErrorDetails() {
+        User viewerWithErrorDetails = userWith(
+            'tlerr',
+            new List<String>{ VIEWER_ACCESS, ERROR_DETAILS_ACCESS }
+        );
+        Account order = new Account(Name = 'Order');
+        insert order;
+        markFailed(seedChain(order, 'failing', null, 1, System.now())[0]);
+
+        AsyncJobTimelineController.Step step = loadAs(viewerWithErrorDetails, order.Id)
+            .sequences[0]
+            .steps[0];
+
+        Assert.isFalse(step.errorDetailsHidden);
+        Assert.areEqual('System.DmlException', step.exceptionType);
+        Assert.areEqual('Insert failed on Acme', step.exceptionMessage);
+        Assert.areEqual('attempt 1 failed: Insert failed on Acme', step.retryHistory);
+        Assert.isNull(step.name, 'Error details do not open the result records.');
+    }
+
+    @IsTest
+    private static void shouldReturnEverythingToAnOperator() {
+        Account order = new Account(Name = 'Order');
+        insert order;
+        markFailed(seedChain(order, 'failing', null, 1, System.now())[0]);
+
+        AsyncJobTimelineController.TimelinePage page = loadAs(operator(), order.Id);
+        AsyncJobTimelineController.Step step = page.sequences[0].steps[0];
+
+        Assert.isTrue(page.canOpenResults);
+        Assert.isTrue(page.canRequeue);
+        Assert.isFalse(step.errorDetailsHidden);
+        Assert.areEqual('Insert failed on Acme', step.exceptionMessage);
+        Assert.isNotNull(step.name);
+    }
+
+    @IsTest
+    private static void shouldNotReturnALinkedRecordTheViewerCannotRead() {
+        Account order = new Account(Name = 'Order');
+        insert order;
+        Id unreadable = recordAViewerCannotRead();
+        AsyncResult__c step = seedChain(order, 'links', null, 1, System.now())[0];
+        insert new List<AsyncResultLink__c>{
+            linkOf(step, unreadable, QueueableManager.SOURCE_SALESFORCE),
+            linkOf(step, '4711', 'NetSuite')
+        };
+
+        List<AsyncJobTimelineController.LinkedRecord> seenByViewer = loadAs(viewer(), order.Id)
+            .sequences[0]
+            .steps[0]
+            .records;
+        List<AsyncJobTimelineController.LinkedRecord> seenByOperator = loadAs(operator(), order.Id)
+            .sequences[0]
+            .steps[0]
+            .records;
+
+        Assert.areEqual(new List<String>{ order.Id, '4711' }, keysOf(seenByViewer));
+        Assert.areEqual(new List<String>{ order.Id, unreadable, '4711' }, keysOf(seenByOperator));
+    }
+
+    @IsTest
+    private static void shouldNeverReturnTheJobPayload() {
+        Account order = new Account(Name = 'Order');
+        insert order;
+        AsyncResult__c step = seedChain(order, 'payload', null, 1, System.now())[0];
+        step.JobPayload__c = '{"secret":"PAYLOAD-MARKER"}';
+        update step;
+
+        String seenByOperator = JSON.serialize(loadAs(operator(), order.Id));
+
+        Assert.isFalse(seenByOperator.contains('PAYLOAD-MARKER'));
+    }
+
+    @IsTest
+    private static void shouldLoadTwoHundredLinkedStepsWithTheQueriesOfOne() {
+        Account small = new Account(Name = 'Small');
+        Account big = new Account(Name = 'Big');
+        insert new List<Account>{ small, big };
+        markFailed(seedChain(small, 'one', null, 1, System.now())[0]);
+        markFailed(seedChain(big, 'many', null, 200, System.now())[199]);
+        AsyncJobTimelineController.TimelinePage bigPage;
+        Integer queriesForOne;
+        Integer queriesForTwoHundred;
+
+        System.runAs(viewer()) {
+            Integer before = Limits.getQueries();
+            AsyncJobTimelineController.load(request(small.Id, 7, 10, 0, null));
+            queriesForOne = Limits.getQueries() - before;
+            before = Limits.getQueries();
+            bigPage = AsyncJobTimelineController.load(request(big.Id, 7, 10, 0, null));
+            queriesForTwoHundred = Limits.getQueries() - before;
+        }
+
+        Assert.areEqual(200, bigPage.sequences[0].steps.size());
+        Assert.isTrue(bigPage.sequences[0].steps[199].errorDetailsHidden);
+        Assert.areEqual(queriesForOne, queriesForTwoHundred);
+    }
+
+    @IsTest
+    private static void shouldRefuseToPollARecordTheUserCannotRead() {
+        Id unreadable = recordAViewerCannotRead();
+        seedChain(unreadable, 'hidden', null, 1, System.now());
+        String message;
+
+        System.runAs(viewer()) {
+            try {
+                AsyncJobTimelineController.poll(unreadable, new List<String>{ 'hidden' });
+            } catch (AuraHandledException ex) {
+                message = ex.getMessage();
+            }
+        }
+
+        Assert.areEqual(AsyncJobTimelineController.ERROR_MESSAGE_NO_ACCESS, message);
+    }
+
+    @IsTest
+    private static void shouldIgnoreChainIdsNotLinkedToTheRecordWhenPolling() {
+        Account order = new Account(Name = 'Order');
+        Account elsewhere = new Account(Name = 'Elsewhere');
+        insert new List<Account>{ order, elsewhere };
+        seedChain(order, 'mine', null, 1, System.now());
+        AsyncResult__c foreign = seedChain(elsewhere, 'foreign', null, 1, System.now())[0];
+        foreign.Status__c = QueueableManager.STATUS_ENQUEUED;
+        update foreign;
+        AsyncJobTimelineController.PollResult onlyMine;
+        AsyncJobTimelineController.PollResult withForeign;
+
+        System.runAs(viewer()) {
+            onlyMine = AsyncJobTimelineController.poll(order.Id, new List<String>{ 'mine' });
+            withForeign = AsyncJobTimelineController.poll(
+                order.Id,
+                new List<String>{ 'mine', 'foreign' }
+            );
+        }
+
+        Assert.areEqual(onlyMine.fingerprint, withForeign.fingerprint);
+    }
+
+    @IsTest
+    private static void shouldRefuseToRequeueOnARecordTheUserCannotRead() {
+        Id unreadable = recordAViewerCannotRead();
+        AsyncResult__c step = seedChain(unreadable, 'hidden', null, 1, System.now())[0];
+        User viewerWhoMayRequeue = userWith(
+            'tlrqv',
+            new List<String>{ VIEWER_ACCESS, REQUEUE_ACCESS }
+        );
+        String message;
+
+        System.runAs(viewerWhoMayRequeue) {
+            try {
+                AsyncJobTimelineController.requeue(unreadable, new List<Id>{ step.Id });
+            } catch (AuraHandledException ex) {
+                message = ex.getMessage();
+            }
+        }
+
+        Assert.areEqual(AsyncJobTimelineController.ERROR_MESSAGE_NO_ACCESS, message);
+    }
+
+    @IsTest
+    private static void shouldRefuseToRequeueAResultOfAnotherRecord() {
+        Account order = new Account(Name = 'Order');
+        Account elsewhere = new Account(Name = 'Elsewhere');
+        insert new List<Account>{ order, elsewhere };
+        seedChain(order, 'mine', null, 1, System.now());
+        AsyncResult__c foreign = seedChain(elsewhere, 'foreign', null, 1, System.now())[0];
+        String message;
+
+        System.runAs(operator()) {
+            try {
+                AsyncJobTimelineController.requeue(order.Id, new List<Id>{ foreign.Id });
+            } catch (AuraHandledException ex) {
+                message = ex.getMessage();
+            }
+        }
+
+        Assert.areEqual(AsyncJobTimelineController.ERROR_MESSAGE_NO_ACCESS, message);
+        Assert.areEqual(
+            0,
+            [SELECT COUNT() FROM AsyncResult__c WHERE RequeuedFrom__c = :foreign.Id]
+        );
+    }
+
     private static List<AsyncResult__c> seedChain(
         Account linked,
+        String chainId,
+        String chainName,
+        Integer steps,
+        Datetime createdAt
+    ) {
+        return seedChain(linked.Id, chainId, chainName, steps, createdAt);
+    }
+
+    private static List<AsyncResult__c> seedChain(
+        Id linkedRecordId,
         String chainId,
         String chainName,
         Integer steps,
@@ -510,14 +800,7 @@ private class AsyncJobTimelineControllerTest {
         List<AsyncResultLink__c> links = new List<AsyncResultLink__c>();
         for (AsyncResult__c row : rows) {
             Test.setCreatedDate(row.Id, createdAt);
-            links.add(
-                new AsyncResultLink__c(
-                    AsyncResult__c = row.Id,
-                    Key__c = linked.Id,
-                    Source__c = QueueableManager.SOURCE_SALESFORCE,
-                    ObjectName__c = 'Account'
-                )
-            );
+            links.add(linkOf(row, linkedRecordId, QueueableManager.SOURCE_SALESFORCE));
         }
         insert links;
         return rows;
@@ -550,14 +833,7 @@ private class AsyncJobTimelineControllerTest {
     }
 
     @IsTest
-    static void viewerPermissionSetOpensTheCardController() {
-        Id viewerPermissionSetId = [
-            SELECT Id
-            FROM PermissionSet
-            WHERE Name = 'AsyncResultAccess'
-            LIMIT 1
-        ]
-        .Id;
+    private static void shouldOpenTheCardControllerFromBothCardPermissionSets() {
         Id controllerClassId = [
             SELECT Id
             FROM ApexClass
@@ -567,50 +843,49 @@ private class AsyncJobTimelineControllerTest {
         .Id;
 
         List<SetupEntityAccess> classAccess = [
-            SELECT Id
+            SELECT Parent.Name
             FROM SetupEntityAccess
-            WHERE ParentId = :viewerPermissionSetId AND SetupEntityId = :controllerClassId
+            WHERE
+                Parent.Name IN (:RESULT_ACCESS, :VIEWER_ACCESS)
+                AND SetupEntityId = :controllerClassId
         ];
 
         Assert.areEqual(
-            1,
+            2,
             classAccess.size(),
-            'A viewer without class access cannot call load at all'
+            'Class access is what lets a user call the card at all; Apex tests cannot simulate its absence.'
         );
     }
 
     @IsTest
-    private static void shouldTellAViewerWithoutAccessWhenPolling() {
-        User outsider = userWith('tlpol', new List<String>());
+    private static void shouldGiveTheViewerNoObjectAccessToResults() {
+        Assert.areEqual(
+            0,
+            [
+                SELECT COUNT()
+                FROM ObjectPermissions
+                WHERE
+                    Parent.Name = :VIEWER_ACCESS
+                    AND SobjectType IN ('AsyncResult__c', 'AsyncResultLink__c')
+            ]
+        );
+    }
+
+    @IsTest
+    private static void shouldRefuseARequeueWithoutResultIds() {
         Account order = new Account(Name = 'Order');
         insert order;
         String message;
 
-        System.runAs(outsider) {
+        System.runAs(operator()) {
             try {
-                AsyncJobTimelineController.poll(order.Id, new List<String>{ 'chain' });
+                AsyncJobTimelineController.requeue(order.Id, null);
             } catch (AuraHandledException ex) {
                 message = ex.getMessage();
             }
         }
 
         Assert.areEqual(AsyncJobTimelineController.ERROR_MESSAGE_NO_ACCESS, message);
-    }
-
-    @IsTest
-    private static void shouldReportARequeueThatThrowsWithItsOwnMessage() {
-        String message;
-
-        System.runAs(operator()) {
-            try {
-                AsyncJobTimelineController.requeue(null);
-            } catch (AuraHandledException ex) {
-                message = ex.getMessage();
-            }
-        }
-
-        Assert.isNotNull(message);
-        Assert.areNotEqual('Script-thrown exception', message);
     }
 
     @IsTest
@@ -678,6 +953,54 @@ private class AsyncJobTimelineControllerTest {
         Assert.isTrue(seenByOutsider.isEmpty());
     }
 
+    private static AsyncResultLink__c linkOf(AsyncResult__c step, String key, String source) {
+        Boolean isSalesforceId = source == QueueableManager.SOURCE_SALESFORCE;
+        return new AsyncResultLink__c(
+            AsyncResult__c = step.Id,
+            Key__c = key,
+            Source__c = source,
+            ObjectName__c = isSalesforceId
+                ? ((Id) key).getSObjectType().getDescribe().getName()
+                : 'Customer'
+        );
+    }
+
+    private static void markFailed(AsyncResult__c step) {
+        step.Status__c = QueueableManager.STATUS_FAILED;
+        step.ExceptionType__c = 'System.DmlException';
+        step.ExceptionMessage__c = 'Insert failed on Acme';
+        step.RetryHistory__c = 'attempt 1 failed: Insert failed on Acme';
+        update step;
+    }
+
+    private static Id recordAViewerCannotRead() {
+        AsyncResult__c noObjectAccessForTheViewer = new AsyncResult__c(
+            Status__c = QueueableManager.STATUS_COMPLETED
+        );
+        insert noObjectAccessForTheViewer;
+        return noObjectAccessForTheViewer.Id;
+    }
+
+    private static List<String> keysOf(List<AsyncJobTimelineController.LinkedRecord> records) {
+        List<String> keys = new List<String>();
+        for (AsyncJobTimelineController.LinkedRecord record : records) {
+            keys.add(record.key);
+        }
+        return keys;
+    }
+
+    private static User viewer() {
+        return [SELECT Id FROM User WHERE Alias = :VIEWER_ALIAS LIMIT 1];
+    }
+
+    private static AsyncJobTimelineController.TimelinePage loadAs(User user, Id recordId) {
+        AsyncJobTimelineController.TimelinePage page;
+        System.runAs(user) {
+            page = AsyncJobTimelineController.load(request(recordId, 7, 10, 0, null));
+        }
+        return page;
+    }
+
     private static Id idOfPrefix(String keyPrefix) {
         return Id.valueOf(keyPrefix + '1'.leftPad(12, '0'));
     }
@@ -736,6 +1059,18 @@ private class AsyncJobTimelineControllerTest {
             polled = AsyncJobTimelineController.poll(recordId, new List<String>{ chainId });
         }
         return polled;
+    }
+
+    private static AsyncResult__c replayableStepOf(Account order) {
+        AsyncResult__c step = seedChain(order, 'failed', null, 1, System.now())[0];
+        TimelineRequeueJob job = new TimelineRequeueJob();
+        job.tag = 'REPLAYED';
+        step.ClassName__c = job.className;
+        step.JobPayload__c = JobPayload.forJob(job);
+        step.PayloadSize__c = step.JobPayload__c.length();
+        step.RequeueStatus__c = AsyncRequeue.STATUS_STORED;
+        update step;
+        return step;
     }
 
     private static User userWith(String alias, List<String> permissionSetNames) {

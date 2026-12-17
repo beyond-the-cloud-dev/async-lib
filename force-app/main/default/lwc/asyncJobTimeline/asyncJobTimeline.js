@@ -33,6 +33,17 @@ const FILTERS = {
     failed: summary => summary.status === 'failed' || summary.status === 'stopped',
     completed: summary => summary.status === 'completed'
 };
+const CONTROLLER_CLASS = 'AsyncJobTimelineController';
+const NO_ACCESS_MESSAGE =
+    'You cannot see async jobs for this record. Ask an admin for the Async Timeline Viewer permission set and access to the record.';
+
+const messageOf = failure => failure?.body?.message || failure?.message || String(failure);
+
+// The platform's missing-class-access error is translated and carries no type; the class name is its only stable part.
+const loadFailureMessage = failure => {
+    const message = messageOf(failure);
+    return message.includes(CONTROLLER_CLASS) ? NO_ACCESS_MESSAGE : message;
+};
 
 export default class AsyncJobTimeline extends NavigationMixin(LightningElement) {
     @api recordId;
@@ -78,6 +89,7 @@ export default class AsyncJobTimeline extends NavigationMixin(LightningElement) 
     highlightTimer;
     clockTimer;
     pollStartedAt;
+    disconnected = false;
     latestRequestId = 0;
     replayGraceUntil = 0;
     lastCheckedAt;
@@ -90,6 +102,7 @@ export default class AsyncJobTimeline extends NavigationMixin(LightningElement) 
     brandTitle = 'Built by Beyond The Cloud. Need help with async Apex? Talk to us.';
 
     connectedCallback() {
+        this.disconnected = false;
         document.addEventListener('visibilitychange', this.handleVisibility);
         this.pollStartedAt = Date.now();
         // eslint-disable-next-line @lwc/lwc/no-async-operation
@@ -110,6 +123,7 @@ export default class AsyncJobTimeline extends NavigationMixin(LightningElement) 
     }
 
     disconnectedCallback() {
+        this.disconnected = true;
         this.closeLegend();
         document.removeEventListener('visibilitychange', this.handleVisibility);
         clearTimeout(this.pollTimer);
@@ -156,8 +170,13 @@ export default class AsyncJobTimeline extends NavigationMixin(LightningElement) 
         }));
     }
 
+    get chainsPerBlock() {
+        const wholePagesPerBlock = Math.max(1, Math.floor(PREFETCH_CHAINS / this.pageSize));
+        return wholePagesPerBlock * this.pageSize;
+    }
+
     get localOffset() {
-        return this.pageIndex * this.pageSize - this.blockIndex * PREFETCH_CHAINS;
+        return this.pageIndex * this.pageSize - this.blockIndex * this.chainsPerBlock;
     }
 
     get visibleSequences() {
@@ -291,6 +310,10 @@ export default class AsyncJobTimeline extends NavigationMixin(LightningElement) 
         return Boolean(this.page?.canRequeue);
     }
 
+    get canOpenResults() {
+        return Boolean(this.page?.canOpenResults);
+    }
+
     get inFlight() {
         return this.summaries.some(({ summary }) => IN_FLIGHT.has(summary.status));
     }
@@ -309,17 +332,17 @@ export default class AsyncJobTimeline extends NavigationMixin(LightningElement) 
     }
 
     get liveState() {
+        if (this.stopped)
+            return {
+                className: 'live-dot stopped',
+                text: `Paused after ${this.stoppedReason} · refresh to continue`
+            };
         if (this.refreshFailed)
             return {
                 className: 'live-dot stale',
                 text: 'Could not refresh · showing what was loaded'
             };
         if (this.refreshing) return { className: 'live-dot', text: 'Refreshing…' };
-        if (this.stopped)
-            return {
-                className: 'live-dot stopped',
-                text: `Paused after ${this.stoppedReason} · refresh to continue`
-            };
         if (this.paused)
             return { className: 'live-dot stopped', text: 'Paused while this tab is hidden' };
         if (this.isStale) {
@@ -408,8 +431,8 @@ export default class AsyncJobTimeline extends NavigationMixin(LightningElement) 
                 request: {
                     recordId: this.recordId,
                     daysBack: this.days,
-                    chainLimit: PREFETCH_CHAINS,
-                    chainOffset: this.blockIndex * PREFETCH_CHAINS,
+                    chainLimit: this.chainsPerBlock,
+                    chainOffset: this.blockIndex * this.chainsPerBlock,
                     statusFilter: this.filter,
                     keepChainIds: [...this.watchedChainIds]
                 }
@@ -423,7 +446,7 @@ export default class AsyncJobTimeline extends NavigationMixin(LightningElement) 
         } catch (failure) {
             if (requestId !== this.latestRequestId) return;
             if (this.servedFromMemory) this.refreshFailed = true;
-            else this.error = failure?.body?.message || failure?.message || String(failure);
+            else this.error = loadFailureMessage(failure);
             this.loadFailed = true;
         }
         this.servedFromMemory = false;
@@ -582,6 +605,7 @@ export default class AsyncJobTimeline extends NavigationMixin(LightningElement) 
 
     schedulePoll(delayOverride) {
         clearTimeout(this.pollTimer);
+        if (this.disconnected) return;
         if (this.liveRefreshOff || !this.page || this.loadFailed || this.paused) return;
         if (!this.inFlight && !this.inReplayGrace) return;
         if (Date.now() - this.pollStartedAt > POLL.maxMinutes * 60 * 1000) {
@@ -606,10 +630,10 @@ export default class AsyncJobTimeline extends NavigationMixin(LightningElement) 
                 return;
             }
             this.applyApexJobStatuses(result.apexJobStatusById || {});
-            this.error = undefined;
+            this.refreshFailed = false;
             this.pollFailures = 0;
-        } catch (failure) {
-            this.error = failure?.body?.message || failure?.message || String(failure);
+        } catch {
+            this.refreshFailed = true;
             this.pollFailures += 1;
             if (this.pollFailures >= POLL.maxFailures) {
                 this.stopPolling(`${POLL.maxFailures} failed checks`);
@@ -702,7 +726,7 @@ export default class AsyncJobTimeline extends NavigationMixin(LightningElement) 
     }
 
     goToPage(index) {
-        const block = Math.floor((index * this.pageSize) / PREFETCH_CHAINS);
+        const block = Math.floor((index * this.pageSize) / this.chainsPerBlock);
         if (block !== this.blockIndex) this.holdListUntilLoaded();
         this.pageIndex = index;
         if (block !== this.blockIndex) {
@@ -762,7 +786,7 @@ export default class AsyncJobTimeline extends NavigationMixin(LightningElement) 
         });
         if (!confirmed) return;
         try {
-            const outcome = await requeue({ resultIds });
+            const outcome = await requeue({ recordId: this.recordId, resultIds });
             const count = outcome.requeued.length;
             const skipped = Object.values(outcome.skipReasonByResultId || {});
             const dropped = Object.values(outcome.droppedDependencyByResultId || {});
@@ -781,11 +805,12 @@ export default class AsyncJobTimeline extends NavigationMixin(LightningElement) 
             this.dispatchEvent(
                 new ShowToastEvent({
                     title: 'Requeue failed',
-                    message: failure?.body?.message || failure?.message || String(failure),
+                    message: messageOf(failure),
                     variant: 'error',
                     mode: 'sticky'
                 })
             );
+            return;
         }
         this.pollStartedAt = Date.now();
         this.replayGraceUntil = Date.now() + POLL.graceAfterRequeue;
@@ -803,13 +828,12 @@ export default class AsyncJobTimeline extends NavigationMixin(LightningElement) 
             sequence => sequence.chainId === chainId
         );
         if (loaded < 0) {
-            this[NavigationMixin.Navigate]({
-                type: 'standard__recordPage',
-                attributes: { recordId: resultId, actionName: 'view' }
-            });
+            if (this.canOpenResults) this.navigateToResult(resultId);
             return;
         }
-        this.pageIndex = Math.floor((this.blockIndex * PREFETCH_CHAINS + loaded) / this.pageSize);
+        this.pageIndex = Math.floor(
+            (this.blockIndex * this.chainsPerBlock + loaded) / this.pageSize
+        );
         Promise.resolve().then(() => {
             const card = [...this.template.querySelectorAll('c-async-job-sequence')].find(
                 candidate => candidate.sequence?.chainId === chainId
@@ -833,9 +857,13 @@ export default class AsyncJobTimeline extends NavigationMixin(LightningElement) 
     }
 
     handleOpenResult(event) {
+        this.navigateToResult(event.detail.resultId);
+    }
+
+    navigateToResult(resultId) {
         this[NavigationMixin.Navigate]({
             type: 'standard__recordPage',
-            attributes: { recordId: event.detail.resultId, actionName: 'view' }
+            attributes: { recordId: resultId, actionName: 'view' }
         });
     }
 

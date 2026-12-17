@@ -87,6 +87,9 @@ public inherited sharing class QueueableManager {
     public static final String ERROR_MESSAGE_NOT_A_BATCH =
         'requeueBatchFailures needs an instance of the batch class whose scopes failed. Pass something that implements Database.Batchable<SObject>. See ' +
         DOCS_URL_BATCH_FAILURES;
+    public static final String ERROR_MESSAGE_CALLABLE_UNKNOWN_ACTION = 'AsyncCallable has no action "{0}". Use one of: {1}.';
+    public static final String ERROR_MESSAGE_CALLABLE_MISSING_ARGUMENT = 'AsyncCallable action "{0}" needs "{1}".';
+    public static final String ERROR_MESSAGE_CALLABLE_UNREADABLE_ARGUMENTS = 'AsyncCallable action "{0}" could not read its arguments: {1}';
     public static final String ERROR_MESSAGE_BATCH_JOB_ID_REQUIRED = 'requeueBatchFailures needs the id of the batch job whose scopes failed, the one Database.executeBatch returned.';
     public static final String ERROR_MESSAGE_BATCH_JOB_NOT_FOUND = 'No batch job with id {0} is visible to you. The id may be wrong, or it may belong to something other than a batch.';
     public static final String ERROR_MESSAGE_BATCH_FAILURES_NOT_VISIBLE =
@@ -182,7 +185,11 @@ public inherited sharing class QueueableManager {
     }
 
     public static String linkIdentityOf(Async.RecordLink link) {
-        return (link.source ?? '') + '|' + link.key;
+        return separatorEscaped(link.source ?? '') + '|' + link.key;
+    }
+
+    private static String separatorEscaped(String source) {
+        return source.replace('\\', '\\\\').replace('|', '\\|');
     }
 
     public static Async.Outcome outcomeOf(String status) {

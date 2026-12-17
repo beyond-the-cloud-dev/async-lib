@@ -1,0 +1,79 @@
+/**
+ * Copyright (c) 2026 Beyond The Cloud Sp. z o.o. (BeyondTheCloud.Dev)
+ * Licensed under the MIT License (https://github.com/beyond-the-cloud-dev/async-lib/blob/main/LICENSE)
+ *
+ * v3.2.0
+ **/
+@IsTest
+public class NsTestAsyncCallable {
+    public class NsCallableException extends Exception {
+    }
+
+    public class FailingJob extends btcdev.QueueableJob {
+        public override void work() {
+            throw new NsCallableException('ns callable failure');
+        }
+    }
+
+    @IsTest
+    static void shouldDescribeItselfWithTheNamespaceAndObjectNames() {
+        Map<String, Object> description = (Map<String, Object>) JSON.deserializeUntyped(
+            (String) asyncCallable().call('describe', null)
+        );
+
+        System.assertEquals('btcdev', description.get('namespace'));
+        System.assert(((List<Object>) description.get('actions')).contains('requeue'));
+        Map<String, Object> objects = (Map<String, Object>) description.get('objects');
+        System.assertEquals('btcdev__AsyncResult__c', objects.get('AsyncResult__c'));
+        System.assertEquals('btcdev__AsyncResultLink__c', objects.get('AsyncResultLink__c'));
+    }
+
+    @IsTest
+    static void shouldRequeueWithoutACompileReferenceToTheNamespace() {
+        btcdev.AsyncMock.jobSettings(
+            new List<btcdev__QueueableJobSetting__mdt>{
+                new btcdev__QueueableJobSetting__mdt(
+                    btcdev__QueueableJobName__c = 'All',
+                    btcdev__CreateResult__c = true,
+                    btcdev__StoreJobPayload__c = 'Yes',
+                    btcdev__JobSerializerClass__c = 'NsJobSerializer'
+                )
+            }
+        );
+        Test.startTest();
+        btcdev.Async.queueable(new FailingJob()).continueOnJobExecuteFail().enqueue();
+        Test.stopTest();
+        Id stored = [
+            SELECT Id
+            FROM btcdev__AsyncResult__c
+            WHERE btcdev__RequeueStatus__c = 'Stored'
+        ]
+        .Id;
+
+        Map<String, Object> outcome = (Map<String, Object>) JSON.deserializeUntyped(
+            (String) asyncCallable()
+                .call(
+                    'requeue',
+                    new Map<String, Object>{ 'resultIds' => new List<String>{ stored } }
+                )
+        );
+
+        System.assertEquals(new List<Object>{ String.valueOf(stored) }, outcome.get('requeued'));
+        System.assertNotEquals(null, outcome.get('chainId'));
+    }
+
+    @IsTest
+    static void shouldThrowForAnUnknownAction() {
+        Boolean thrown = false;
+        try {
+            asyncCallable().call('notAnAction', null);
+        } catch (IllegalArgumentException ex) {
+            thrown = ex.getMessage().contains('describe, requeue');
+        }
+        System.assert(thrown, 'The message lists the supported actions.');
+    }
+
+    private static Callable asyncCallable() {
+        return (Callable) Type.forName('btcdev', 'AsyncCallable').newInstance();
+    }
+}

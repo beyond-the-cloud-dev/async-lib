@@ -7445,6 +7445,104 @@ private class AsyncTest implements Database.Batchable<SObject> {
     }
 
     @IsTest
+    private static void shouldKeepTheChainGoingWhenANameIsLongerThanItsField() {
+        QueueableJobSettings.jobSettingByName = resultsEnabledForAll();
+        String nameFromDynamicData = 'x'.repeat(120);
+
+        Test.startTest();
+        Async.queueable(markerJob('A', false))
+            .name(nameFromDynamicData)
+            .chainName(nameFromDynamicData)
+            .chain(markerJob('B', false))
+            .enqueue();
+        Test.stopTest();
+
+        Assert.areEqual(2, [SELECT COUNT() FROM Account], 'The chain keeps running.');
+        AsyncResult__c named = [
+            SELECT JobName__c, ChainName__c
+            FROM AsyncResult__c
+            WHERE JobName__c != NULL
+            LIMIT 1
+        ];
+        Assert.areEqual(80, named.JobName__c.length());
+        Assert.areEqual(80, named.ChainName__c.length());
+        Assert.isTrue(named.JobName__c.endsWith('...'), 'Shortened, not cut: ' + named.JobName__c);
+    }
+
+    @IsTest
+    private static void shouldKeepTheChainGoingWhenANameIsLongerThanItsFieldWithProgressTracking() {
+        QueueableJobSettings.jobSettingByName = trackProgressForAll();
+        String nameFromDynamicData = 'x'.repeat(120);
+
+        Test.startTest();
+        Async.queueable(markerJob('A', false))
+            .name(nameFromDynamicData)
+            .chain(markerJob('B', false))
+            .enqueue();
+        Test.stopTest();
+
+        Assert.areEqual(2, [SELECT COUNT() FROM Account]);
+        Assert.areEqual(
+            2,
+            [
+                SELECT COUNT()
+                FROM AsyncResult__c
+                WHERE Status__c = :QueueableManager.STATUS_COMPLETED
+            ]
+        );
+    }
+
+    @IsTest
+    private static void shouldKeepEnqueueTimeLinksOnADeepClonedJob() {
+        QueueableJobSettings.jobSettingByName = resultsEnabledForAll();
+
+        Test.startTest();
+        Async.queueable(new QueueableJobTest1())
+            .deepClone()
+            .linkRecord(fakeAccountId(1))
+            .linkExternalRecord('NetSuite', 'Customer', '4711')
+            .enqueue();
+        Test.stopTest();
+
+        Assert.areEqual(new Set<String>{ fakeAccountId(1), '4711' }, linkKeysStored());
+    }
+
+    @IsTest
+    private static void shouldKeepTwoLinksApartWhenTheSourceContainsTheSeparator() {
+        String pipeInSource = QueueableManager.linkIdentityOf(
+            new Async.RecordLink('A|B', null, 'C')
+        );
+        String pipeInKey = QueueableManager.linkIdentityOf(new Async.RecordLink('A', null, 'B|C'));
+        String backslashBeforeSeparator = QueueableManager.linkIdentityOf(
+            new Async.RecordLink('A\\', null, '|C')
+        );
+
+        Assert.areNotEqual(pipeInSource, pipeInKey);
+        Assert.areNotEqual(pipeInSource, backslashBeforeSeparator);
+        Assert.areNotEqual(pipeInKey, backslashBeforeSeparator);
+    }
+
+    @IsTest
+    private static void shouldKeepTheLinkIdentityStoredRowsWereKeyedWithForAPlainSource() {
+        Assert.areEqual(
+            'NetSuite|4711',
+            QueueableManager.linkIdentityOf(new Async.RecordLink('NetSuite', 'Customer', '4711'))
+        );
+        Assert.areEqual(
+            '|4711',
+            QueueableManager.linkIdentityOf(new Async.RecordLink(null, null, '4711'))
+        );
+    }
+
+    private static Set<String> linkKeysStored() {
+        Set<String> keys = new Set<String>();
+        for (AsyncResultLink__c link : [SELECT Key__c FROM AsyncResultLink__c]) {
+            keys.add(link.Key__c);
+        }
+        return keys;
+    }
+
+    @IsTest
     private static void shouldRecordTheDmlBudgetTruncationOnTheResultRow() {
         AsyncResultWriter.dmlRowReserve = Limits.getLimitDmlRows() - 3;
 

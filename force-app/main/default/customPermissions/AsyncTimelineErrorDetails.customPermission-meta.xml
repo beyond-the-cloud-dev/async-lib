@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomPermission xmlns="http://soap.sforce.com/2006/04/metadata">
+    <description>Shows why a job failed (exception type, message and retry history) on the Async Jobs record page component to users who cannot read those fields on Async Result. Without it the component only says the job failed.</description>
+    <isLicensed>false</isLicensed>
+    <label>Async Timeline Error Details</label>
+</CustomPermission>

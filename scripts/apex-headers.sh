@@ -1,6 +1,6 @@
 #!/bin/bash
 # The license header and version line every Apex file starts with, plus the VERSION the
-# Async Jobs card shows in its footer.
+# Async Jobs card shows in its footer and the one AsyncCallable describe returns.
 #     scripts/apex-headers.sh check        fail on a missing header or a version other than sfdx-project.json's
 #     scripts/apex-headers.sh bump 3.1.0   rewrite the version line in every file
 set -euo pipefail
@@ -21,12 +21,17 @@ project_version() {
 }
 
 LWC_VERSION_FILE='force-app/main/default/lwc/asyncJobTimelineModel/asyncJobTimelineModel.js'
+CALLABLE_VERSION_FILE='force-app/main/default/classes/AsyncCallable.cls'
 
 check() {
     local expected="v$(project_version)"
     local failures=0 file
     if ! grep -q "^export const VERSION = '$(project_version)';" "$LWC_VERSION_FILE"; then
         echo "Expected VERSION = '$(project_version)' in $LWC_VERSION_FILE (the card footer shows it)" >&2
+        failures=$((failures + 1))
+    fi
+    if ! grep -q "^    private static final String ASYNC_LIB_VERSION = '$(project_version)';" "$CALLABLE_VERSION_FILE"; then
+        echo "Expected ASYNC_LIB_VERSION = '$(project_version)' in $CALLABLE_VERSION_FILE (describe returns it)" >&2
         failures=$((failures + 1))
     fi
     while IFS= read -r file; do
@@ -60,6 +65,8 @@ bump() {
     done < <(apex_files)
     sed -i.bak "s/^export const VERSION = '[0-9]*\.[0-9]*\.[0-9]*';/export const VERSION = '$version';/" "$LWC_VERSION_FILE"
     rm -f "$LWC_VERSION_FILE.bak"
+    sed -i.bak "s/^    private static final String ASYNC_LIB_VERSION = '[0-9]*\.[0-9]*\.[0-9]*';/    private static final String ASYNC_LIB_VERSION = '$version';/" "$CALLABLE_VERSION_FILE"
+    rm -f "$CALLABLE_VERSION_FILE.bak"
 }
 
 case "${1:-}" in

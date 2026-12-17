@@ -82,6 +82,7 @@ export default class AsyncChainMap extends LightningModal {
     }
 
     get arcs() {
+        const names = this.nameByCustomJobId;
         const keyByCustomJobId = new Map();
         this.groups.forEach(group =>
             group.rows.forEach(row => keyByCustomJobId.set(row.step.customJobId, group.key))
@@ -99,14 +100,16 @@ export default class AsyncChainMap extends LightningModal {
                         statusOf(row.step).key
                     );
                     const state = unmet ? 'unmet' : pending ? 'pending' : 'met';
+                    const outcome = OUTCOME_WORDS[dependency.requiredOutcome] || 'finished';
+                    const stateWords = { unmet: 'not met', pending: 'pending', met: 'met' }[state];
+                    const target = names[dependency.resolvedTargetCustomJobId] || 'an earlier job';
                     arcs.push({
                         key: `${row.key}-${dependency.resolvedTargetCustomJobId}`,
                         from,
                         to,
                         state,
-                        label: `${OUTCOME_WORDS[dependency.requiredOutcome] || 'finished'} · ${
-                            { unmet: 'not met', pending: 'pending', met: 'met' }[state]
-                        }`
+                        label: `${outcome} · ${stateWords}`,
+                        description: `${names[row.step.customJobId]} runs after ${target} ${outcome}, ${stateWords}`
                     });
                 });
             });

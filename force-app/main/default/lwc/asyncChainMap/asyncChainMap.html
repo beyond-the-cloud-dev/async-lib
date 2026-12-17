@@ -46,6 +46,13 @@
                         </text>
                     </template>
                 </svg>
+                <template lwc:if={arcs.length}>
+                    <ul class="slds-assistive-text" data-id="dependency-text">
+                        <template for:each={arcs} for:item="arc">
+                            <li key={arc.key}>{arc.description}</li>
+                        </template>
+                    </ul>
+                </template>
                 <div class="columns">
                     <template for:each={columns} for:item="column">
                         <div key={column.key} class="col">

@@ -84,8 +84,12 @@ result, plus a warning in `RetryHistory__c` naming the field. It never stops a j
 ### 5. Assign the permission set
 
 `btcdev__AsyncResultAccess` grants read on `btcdev__AsyncResult__c` and every field on it, for
-admins and reports, and access to the `Async Jobs` component for viewers. The framework writes
-those records in system context and does not need it itself.
+admins and reports, and the `Async Jobs` component. The framework writes those records in system
+context and does not need it itself.
+
+`btcdev__AsyncTimelineViewer` grants the `Async Jobs` component and nothing else: the user sees
+the jobs of records they can read. Add `btcdev__AsyncTimelineErrorDetails` to also show why a job
+failed.
 
 `JobPayload__c` is part of that set. If you turn `StoreJobPayload__c` on, whoever holds the set can
 read whatever data your jobs carried, so review it first. The set also covers
@@ -98,8 +102,8 @@ actions on the `Async Jobs` record page component. Assign it to operators only.
 ### 6. Place the record page component
 
 `Async Jobs` is in App Builder under custom components, for Lightning record pages. Drop it on any
-record page; the viewer needs
-`btcdev__AsyncResultAccess`. See [Job Timeline](/features/job-timeline).
+record page; the viewer needs `btcdev__AsyncTimelineViewer`. See
+[Job Timeline](/features/job-timeline#who-sees-what).
 
 ## Feature by feature
 
@@ -116,7 +120,7 @@ What each feature needs on a packaged install, and nothing more.
 | batch failure records, `Async.requeueBatchFailures()`, `Async.BatchRecordLoader` | the prefix |
 | `name`, `chainName`, `linkRecord(s)`, `linkExternalRecord(s)`, `Async.linkRecord(s)`, `nextInChain()` | the prefix |
 | `AsyncResultCleanupBatch`, scheduled or ad hoc | the prefix on the batch, `Async` and `CronBuilder`; see [AsyncResult Cleanup](/features/asyncresult-cleanup#on-a-packaged-install) |
-| the `Async Jobs` record page component | `btcdev__AsyncResultAccess` for viewers, `btcdev__AsyncRequeueAccess` plus `AsyncJobSerializer` for requeue |
+| the `Async Jobs` record page component | `btcdev__AsyncTimelineViewer` for card users, `btcdev__AsyncTimelineErrorDetails` to show why a job failed, `btcdev__AsyncRequeueAccess` plus `AsyncJobSerializer` for requeue |
 
 ## Writing tests against the package
 

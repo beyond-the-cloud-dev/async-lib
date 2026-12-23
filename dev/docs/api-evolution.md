@@ -99,13 +99,29 @@ Class SubIfaceNoBody must implement the method: void btcdev.Async.Retryable.rese
 so every `public` member in those files is part of the frozen surface.
 `protected` and `private` members are not rewritten and stay free to change.
 
+## `AsyncLibEvent__e`
+
+The event is internal: nothing outside Async Lib publishes or reads it. Its
+payload is still a contract, between versions of Async Lib. An event published
+by one version can be delivered to the next one after an upgrade, so for each
+`Type__c` the JSON in `Payload__c` is add-only. A breaking change gets a new
+`Type__c`, and the old handler stays until no event of the old type can be left.
+The subscriber never throws: one exception drops every event of the batch, also
+those of other transactions.
+
+| `Type__c`             | When it is published                                 |
+| --------------------- | ---------------------------------------------------- |
+| `SCHEDULE_REGISTERED` | by every `schedule()`, whose caller may do setup DML |
+| `SCHEDULE_RAN`        | only when the run cannot save its row directly       |
+| `FRAMEWORK_FAILED`    | only when the finalizer cannot save its row directly |
+
 ## The schema is part of the API
 
-`AsyncResult__c` and `AsyncResultLink__c` are read by code we do not compile:
-subscriber reports and list views, subscriber Apex, and Apex Fluently, which
-reads them with dynamic SOQL because it has no package dependency on Async Lib.
-A field name or a picklist value is a string there, so breaking one fails at
-runtime in their org, not in our build.
+`AsyncResult__c`, `AsyncResultLink__c` and `AsyncSchedule__c` are read by code
+we do not compile: subscriber reports and list views, subscriber Apex, and Apex
+Fluently, which reads them with dynamic SOQL because it has no package
+dependency on Async Lib. A field name or a picklist value is a string there, so
+breaking one fails at runtime in their org, not in our build.
 
 So the schema is add-only, like a global member:
 
@@ -118,6 +134,10 @@ So the schema is add-only, like a global member:
 | Change what a field or value means, or the units it holds         | **no, breaks readers** |
 | Change the JSON shape of `Dependencies__c` other than adding keys | **no, breaks readers** |
 | Make a field shorter                                              | **no, breaks writers** |
+
+A new picklist value is only safe because readers expect it: `JobType__c` can
+grow, and a type that runs more than one class would leave `ClassName__c` empty.
+Say so wherever a reader is told what a field holds.
 
 When a field stops being useful, keep writing it, or stop writing it and say so
 in the release notes. Never take it away.

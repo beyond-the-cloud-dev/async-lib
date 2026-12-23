@@ -148,17 +148,64 @@ public class GuardFinalizer extends QueueableJob.Finalizer {
 }
 ```
 
+Or stop from [`onFinalFailure`](/api/queueable#onfinalfailure), which runs once
+the job has failed for good:
+
+```apex
+public override void onFinalFailure(Async.FailureContext failureCtx) {
+    Async.stopChain();
+}
+```
+
+A job started there with `Async.queueable(...)` joins the same chain.
+
+## When the finalizer cannot enqueue
+
+The next job of a chain is enqueued from a finalizer, and Salesforce limits that
+in two ways. A finalizer may enqueue one job. And at the sixth failed run of a
+chain it may enqueue none:
+
+```
+System.AsyncException: Unable to enqueue AsyncApexJob for finalizer:
+Attached Queueable job has hit the maximum retry limit of 5.
+```
+
+The failed runs do not have to follow each other. A run that succeeds in
+between does not start the count again. The Salesforce documentation says it
+does, but in a chain the next job is always enqueued from the finalizer, and
+there the count is carried on. Every attempt of a retried job counts as
+a run. A run with `continueOnJobExecuteFail()` or `rollbackOnJobExecuteFail()`
+does not, because its exception is handled. Neither does a failed page of a
+chunk run.
+
+In both cases Async Lib starts the next job from a one-off scheduled job
+instead. It runs a minute or two later, and the chain goes on from there. For
+Salesforce that is a new start, so a chain that keeps failing pauses like this
+at every sixth failed run.
+
+| What happened | What Async Lib does |
+| --- | --- |
+| A run ended with an unhandled exception for the sixth time since the chain started, or since its last scheduled start | starts the next job from a schedule, and counts from zero again |
+| A hook or logger already used the enqueue, for example with `System.enqueueJob` in `onFinalFailure` | starts the next job from a schedule |
+
+The scheduled job needs one of the 100 scheduled jobs an org may hold. When none
+is free, the chain ends as described in the next section.
+
 ## When Async Lib itself fails
 
-Everything above is about your job failing. If the **library** fails while
-advancing the chain, that used to be invisible: a finalizer exception does not
-show up on the `AsyncApexJob`, which still reads `Completed`, so a chain could
-stop with no trace anywhere.
+Everything above is about your job failing. A chain can also end because the
+next job cannot start, for example when its `delay()` is longer than 10 minutes
+and it has no `continueOnJobEnqueueFail()`. Salesforce shows nothing then: the
+`AsyncApexJob` still reads `Completed` and no exception mail is sent. With that
+flag the job's own row reads `FAILED` and the chain goes on.
 
-Async Lib now writes an `AsyncResult__c` row with `Status__c = FRAMEWORK_ERROR`
-whenever it cannot advance a chain, and re-throws so the failure is not
-swallowed. `ExceptionMessage__c` carries the underlying exception, the stack
-trace, and where to go next:
+Async Lib writes an `AsyncResult__c` row with `Status__c = FRAMEWORK_ERROR` for
+it. The row names the job the chain stopped at: the one that did not start, or
+the one that ran but whose own result could not be saved. For a chunk run it is
+the page after which the run could not go on. A chain that starts from a
+scheduled job gets the same row when its first job cannot start, and the
+scheduled job is removed. `ExceptionMessage__c` carries the underlying
+exception, the stack trace, and where to go next:
 
 ```
 Async Lib could not advance the chain: System.NullPointerException: ...
@@ -167,6 +214,16 @@ Check your job and QueueableJobSetting__mdt configuration against
 https://async.beyondthecloud.dev first. If this looks like a library bug,
 report it at https://github.com/beyond-the-cloud-dev/async-lib/issues
 ```
+
+The result of the job before it, and everything your hooks saved, stay. The row
+itself holds no payload, so it cannot be requeued.
+
+The jobs behind it never run. With `TrackJobProgress__c` on, their rows stay
+`ENQUEUED`, and the job that did not start turns its own `ENQUEUED` row into the
+`FRAMEWORK_ERROR` one.
+
+In an Apex test the exception is thrown as well. `Test.stopTest()` fails with
+the real error, so a test cannot pass with a chain that never went on.
 
 ::: warning Written even when results are off
 

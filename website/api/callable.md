@@ -40,12 +40,19 @@ What this install is and what it can do. No arguments.
 ```json
 {
   "version": "3.3.0",
-  "actions": ["describe", "requeue"],
+  "actions": ["cleanup", "cleanupPreview", "describe", "requeue"],
   "namespace": "btcdev",
   "objects": {
     "AsyncResult__c": "btcdev__AsyncResult__c",
     "AsyncResultLink__c": "btcdev__AsyncResultLink__c",
+    "AsyncSchedule__c": "btcdev__AsyncSchedule__c",
     "QueueableJobSetting__mdt": "btcdev__QueueableJobSetting__mdt"
+  },
+  "schedulerClasses": {
+    "btcdev.QueueableSchedulable": "QUEUEABLE",
+    "btcdev.ChunkSchedulable": "CHUNK",
+    "btcdev.BatchableSchedulable": "BATCHABLE",
+    "btcdev.QueueableChainSchedulable": "CHAIN_START"
   }
 }
 ```
@@ -56,6 +63,7 @@ What this install is and what it can do. No arguments.
 | `actions` | every action this install accepts, sorted |
 | `namespace` | `btcdev`, empty on a source deploy, or the org's own namespace |
 | `objects` | the API name of each object in this install, to build dynamic SOQL with |
+| `schedulerClasses` | the Async Lib classes a `CronTrigger` can run, and what each one starts: a queueable, a chunk run, a batch, or a chain past the 50-job limit. What is inside is in [`AsyncSchedule__c`](/api/schedulable#asyncschedule-c) |
 
 ### requeue
 
@@ -82,8 +90,43 @@ records. See [Requeue](/features/requeue).
 | `droppedDependencyByResultId` | a `dependsOn` that could not be rebuilt, by result |
 | `chainId` | the chain the replays run in, `null` when nothing was replayed |
 
+### cleanupPreview
+
+`AsyncResultCleanupBatch.preview()`: how many records a cleanup with this retention would delete.
+Deletes nothing.
+
+| Argument | Type | |
+| -------- | ---- | - |
+| `failedOlderThanDays` | Integer, above zero | at least one of the two |
+| `othersOlderThanDays` | Integer, above zero | at least one of the two |
+
+```json
+{ "failed": 120, "others": 4310, "orphanSchedules": 2 }
+```
+
+| Key | Holds |
+| --- | ----- |
+| `failed` | failed results past `failedOlderThanDays`, 0 when it is not set |
+| `others` | all other results past `othersOlderThanDays`, 0 when it is not set |
+| `orphanSchedules` | `AsyncSchedule__c` rows whose scheduled job is gone |
+
+### cleanup
+
+Starts [AsyncResultCleanupBatch](/features/asyncresult-cleanup) once, now. To run it on a schedule,
+call it from your own `Schedulable`.
+
+| Argument | Type | |
+| -------- | ---- | - |
+| `failedOlderThanDays` | Integer, above zero | at least one of the two |
+| `othersOlderThanDays` | Integer, above zero | at least one of the two |
+| `scopeSize` | Integer, above zero | optional, 200 by default |
+
+```json
+{ "batchJobId": "707000000000001AAA" }
+```
+
 ## Compatibility
 
 Action names and keys are only ever added. None is renamed, removed or given a new type or
-meaning, and the same goes for the fields of `AsyncResult__c` and `AsyncResultLink__c`, so a caller
+meaning, and the same goes for the fields of `AsyncResult__c`, `AsyncResultLink__c` and `AsyncSchedule__c`, so a caller
 written today keeps working on later versions.

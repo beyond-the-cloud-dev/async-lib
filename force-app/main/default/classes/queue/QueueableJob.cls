@@ -63,6 +63,7 @@ public without sharing abstract class QueueableJob implements Queueable, Compara
     public String addedByCustomJobId;
     public Datetime startedAt;
     public Integer recordLinksWritten = 0;
+    public Id cronTriggerId;
 
     @TestVisible
     private QueueableChain chain;
@@ -72,7 +73,7 @@ public without sharing abstract class QueueableJob implements Queueable, Compara
     public String className {
         get {
             if (className == null) {
-                className = getFullClassName(this);
+                className = QueueableManager.runtimeClassNameOf(this);
             }
             return className;
         }
@@ -387,6 +388,7 @@ public without sharing abstract class QueueableJob implements Queueable, Compara
         stripped.links = null;
         stripped.startedAt = null;
         stripped.addedByCustomJobId = null;
+        stripped.cronTriggerId = null;
         stripped.nextInChain = false;
         stripped.recordLinksWritten = 0;
         stripped.clearFrameworkStateForCopy();
@@ -401,6 +403,7 @@ public without sharing abstract class QueueableJob implements Queueable, Compara
         copy.dependencies = deepCopyOf(this.dependencies);
         copy.failure = deepCopyOf(this.failure);
         copy.addedByCustomJobId = this.addedByCustomJobId;
+        copy.cronTriggerId = this.cronTriggerId;
         copy.links = this.links?.clone();
         copy.recordLinksWritten = this.recordLinksWritten;
         return copy;
@@ -465,19 +468,6 @@ public without sharing abstract class QueueableJob implements Queueable, Compara
                 ': ' +
                 ex.getMessage()
         );
-    }
-
-    private String getFullClassName(Object job) {
-        String result;
-        try {
-            // A failed cast is the only way to read the runtime type with its namespace.
-            String.valueOf((DateTime) job);
-        } catch (System.TypeException expectedTypeException) {
-            String message = expectedTypeException.getMessage()
-                .substringAfter('Invalid conversion from runtime type ');
-            result = message.substringBefore(' to Datetime');
-        }
-        return result;
     }
 
     @JsonAccess(serializable='always' deserializable='always')

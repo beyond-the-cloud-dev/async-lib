@@ -24,4 +24,8 @@ public inherited sharing class CursorChunkSource extends ChunkSource {
     public override Integer maxChunkSize() {
         return MAX_CURSOR_FETCH_SIZE;
     }
+
+    public override ChunkSource sourceForSchedule() {
+        throw new IllegalArgumentException(QueueableManager.ERROR_MESSAGE_SCHEDULE_WITH_CURSOR);
+    }
 }

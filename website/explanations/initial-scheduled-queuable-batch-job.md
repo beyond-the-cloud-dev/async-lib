@@ -133,3 +133,18 @@ for (Integer i = 1; i <= 75; i++) {
 needed  
 ✅ **Complete Chain Execution**: All jobs execute in the correct order  
 ✅ **Error Recovery**: Handles various Salesforce governor limit scenarios
+
+## Also the way on when a finalizer cannot enqueue
+
+The same scheduled job carries a running chain past two Salesforce limits:
+
+- a finalizer may enqueue one job, and a hook already used it
+- at the sixth failed run of a chain, a finalizer may enqueue nothing
+
+The chain is scheduled with its current state and goes on a minute or two later.
+See
+[When the finalizer cannot enqueue](/explanations/failures-and-the-chain#when-the-finalizer-cannot-enqueue).
+
+When the scheduled job cannot enqueue the first job it holds, it writes a
+`FRAMEWORK_ERROR` row and removes itself, so it does not fire again the next
+day.

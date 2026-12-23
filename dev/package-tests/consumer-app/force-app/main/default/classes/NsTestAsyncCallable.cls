@@ -26,6 +26,55 @@ public class NsTestAsyncCallable {
         Map<String, Object> objects = (Map<String, Object>) description.get('objects');
         System.assertEquals('btcdev__AsyncResult__c', objects.get('AsyncResult__c'));
         System.assertEquals('btcdev__AsyncResultLink__c', objects.get('AsyncResultLink__c'));
+        System.assertEquals('btcdev__AsyncSchedule__c', objects.get('AsyncSchedule__c'));
+        System.assertEquals(
+            new Map<String, Object>{
+                'btcdev.QueueableSchedulable' => 'QUEUEABLE',
+                'btcdev.ChunkSchedulable' => 'CHUNK',
+                'btcdev.BatchableSchedulable' => 'BATCHABLE',
+                'btcdev.QueueableChainSchedulable' => 'CHAIN_START'
+            },
+            (Map<String, Object>) description.get('schedulerClasses')
+        );
+    }
+
+    @IsTest
+    static void shouldPreviewAndRunACleanupWithoutACompileReference() {
+        insertOldResult('FAILED');
+        insertOldResult('COMPLETED');
+        Map<String, Object> retention = new Map<String, Object>{
+            'failedOlderThanDays' => 30,
+            'othersOlderThanDays' => 30
+        };
+
+        Map<String, Object> preview = (Map<String, Object>) JSON.deserializeUntyped(
+            (String) asyncCallable().call('cleanupPreview', retention)
+        );
+        Test.startTest();
+        Map<String, Object> started = (Map<String, Object>) JSON.deserializeUntyped(
+            (String) asyncCallable().call('cleanup', retention)
+        );
+        Test.stopTest();
+
+        System.assertEquals(
+            new Map<String, Object>{ 'failed' => 1, 'others' => 1, 'orphanSchedules' => 0 },
+            preview
+        );
+        System.assertNotEquals(null, started.get('batchJobId'));
+        System.assertEquals(0, [SELECT COUNT() FROM btcdev__AsyncResult__c]);
+    }
+
+    @IsTest
+    static void shouldRejectACleanupWithoutRetention() {
+        for (String action : new List<String>{ 'cleanup', 'cleanupPreview' }) {
+            Boolean thrown = false;
+            try {
+                asyncCallable().call(action, new Map<String, Object>());
+            } catch (IllegalArgumentException ex) {
+                thrown = ex.getMessage().contains('retention');
+            }
+            System.assert(thrown, action);
+        }
     }
 
     @IsTest
@@ -68,9 +117,15 @@ public class NsTestAsyncCallable {
         try {
             asyncCallable().call('notAnAction', null);
         } catch (IllegalArgumentException ex) {
-            thrown = ex.getMessage().contains('describe, requeue');
+            thrown = ex.getMessage().contains('cleanup, cleanupPreview, describe, requeue');
         }
         System.assert(thrown, 'The message lists the supported actions.');
+    }
+
+    private static void insertOldResult(String status) {
+        btcdev__AsyncResult__c result = new btcdev__AsyncResult__c(btcdev__Status__c = status);
+        insert result;
+        Test.setCreatedDate(result.Id, System.now().addDays(-31));
     }
 
     private static Callable asyncCallable() {

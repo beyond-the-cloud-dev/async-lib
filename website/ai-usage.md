@@ -25,8 +25,8 @@ Names below are for a source deploy. On a packaged install prefix every class wi
 | `Async.batchable(Database.Batchable job)` | `BatchableBuilder` | a standard batch you have a reason to keep, with scope and delay; for new work prefer `Async.chunk` |
 | `Async.schedulable(Schedulable job)` | `SchedulableBuilder` | a standard schedulable, with cron helpers |
 | `Async.after(Result r)` / `Async.after(String customJobId)` / `Async.afterPrevious()` | `Async.Dependency` | the target of `dependsOn(...)`, finished with `.succeeded()`, `.failed()` or `.finished()` |
-| `Async.stopChain()` | | inside a job or finalizer: skip every remaining job in the chain |
-| `Async.skipJob(String customJobId)` | | inside a job or finalizer: skip one job and its finalizers |
+| `Async.stopChain()` | | inside a job, a finalizer or `onFinalFailure`: skip every remaining job in the chain |
+| `Async.skipJob(String customJobId)` | | inside a job, a finalizer or `onFinalFailure`: skip one job and its finalizers |
 | `Async.requeue(Id resultId)` / `Async.requeue(Set<Id> resultIds)` | `Async.RequeueSummary` | replay failed jobs from their `AsyncResult__c` records, in chain order, with `dependsOn` rebuilt between rows of the same call |
 | `Async.linkRecord(SObject)` / `linkRecord(Id)` / `linkRecords(List<SObject>)` / `linkRecords(List<Id>)` / `linkRecords(Set<Id>)` | | inside `work()`: link the running job to records it discovered; no DML, written when the job settles |
 | `Async.linkExternalRecord(String source, String objectName, String key)` / `linkExternalRecords(List<Async.RecordLink>)` | | inside `work()`: link the running job to a record in another system by its key; `source` and `objectName` are stored as given, blank stays blank |
@@ -35,7 +35,7 @@ Names below are for a source deploy. On a packaged install prefix every class wi
 | `Async.getCurrentQueueableChainState()` | `Async.QueueableChainState` | every job in the chain and what runs next |
 | `Async.getQueueableChainSchedulableId()` | `Id` | the scheduled job id when the chain started through the 50-job overflow path |
 | `Async.Backoff.fixed(m)` / `.exponential(m)` / `.exponentialWithJitter(m)` | `Backoff` | the same three as `Backoff.*`, safe to call inside a `QueueableJob` subclass |
-| `((Callable) Type.forName(namespace, 'AsyncCallable').newInstance()).call(action, args)` | JSON `String` | only for code that cannot compile against Async Lib (another package, tooling): `describe` (version, actions, namespace, object names) and `requeue` (`resultIds`); see [AsyncCallable](/api/callable) |
+| `((Callable) Type.forName(namespace, 'AsyncCallable').newInstance()).call(action, args)` | JSON `String` | only for code that cannot compile against Async Lib (another package, tooling): `describe` (version, actions, namespace, object names, scheduler classes), `requeue` (`resultIds`), `cleanupPreview` and `cleanup` (`failedOlderThanDays`, `othersOlderThanDays`, `scopeSize` for `cleanup`); see [AsyncCallable](/api/callable) |
 
 ## Builders
 
@@ -53,7 +53,7 @@ normal transaction starts a separate chain: [Chaining Across Services](/explanat
 | `asyncOptions(AsyncOptions)` | duplicate-signature control; cannot combine with `delay` |
 | `continueOnJobExecuteFail()` | swallow the exception, commit partial DML, chain continues |
 | `rollbackOnJobExecuteFail()` | roll back this job's DML on failure, chain continues |
-| `continueOnJobEnqueueFail()` | chain continues if this job cannot be enqueued |
+| `continueOnJobEnqueueFail()` | chain continues if this job cannot be enqueued; the job is recorded as `FAILED` |
 | `retry(Integer maxRetries)` | 0 to 10 more attempts after the first; needs `Async.Retryable` or `restoreStateOnRetry()` |
 | `backoff(Backoff)` | delay between attempts, minutes, clamped to 10 |
 | `retryOn(Type)` / `retryOn(List<Type>)` | only these exception types retry; ANDed with `isRetryable()` |
@@ -63,7 +63,7 @@ normal transaction starts a separate chain: [Chaining Across Services](/explanat
 | `name(String)` / `chainName(String)` | display names on the record page timeline and `AsyncResult__c`; `chainName` applies to the whole chain, last one wins |
 | `linkRecord(SObject)` / `linkRecord(Id)` / `linkRecords(List<SObject>)` / `linkRecords(List<Id>)` / `linkRecords(Set<Id>)` | link the job to the Salesforce records it works on; forces a result row; capped by `MaxRecordLinks__c` |
 | `linkExternalRecord(String source, String objectName, String key)` / `linkExternalRecords(List<Async.RecordLink>)` | link the job to a record in another system by its key, e.g. `linkExternalRecord('NetSuite', 'Customer', '4711')`; only `key` is required |
-| `nextInChain()` | inside `work()` only: run this job right after the current one, before everything waiting; not with `priority()` |
+| `nextInChain()` | inside `work()` or `onFinalFailure`: run this job right after the current one, before everything waiting; not with `priority()` |
 | `info(String key, String value)` / `info(Map<String, String>)` | metadata that arrives on every lifecycle context |
 | `mockId(String)` | key for `AsyncMock` in tests |
 | `chain(QueueableJob next)` | add this job to the chain and hold `next` |
@@ -86,6 +86,7 @@ and `nextInChain` included), plus:
 | `keepChunkPages()` | keep every page's job in the chain state instead of dropping recorded ones |
 | `restoreStateOnNextChunk()` | replay every page from the job as it was at enqueue |
 | `chain(QueueableJob next)` / `chunk(ChunkJob, ChunkSource)` | continue the chain after the run |
+| `asSchedulable()` | continue as a `SchedulableBuilder`; needs `ChunkSource.query(...)`, `ofIds(...)` or your own source. A query runs again on every run, `ofIds` runs the same Ids |
 | `chain()` / `enqueue()` | as above |
 
 ### ChunkSource
@@ -118,8 +119,8 @@ Queueable features; a `ChunkJob` has all of them. [Batch or Chunk?](/explanation
 | ------ | ------------ |
 | `name(String)` | the scheduled job name, required |
 | `cronExpression(String)` / `cronExpression(CronBuilder)` / `cronExpression(List<CronBuilder>)` | when; a list schedules one job per expression |
-| `skipWhenAlreadyScheduled()` | no-op if a job with that name exists |
-| `schedule()` | returns `List<Async.Result>` |
+| `skipWhenAlreadyScheduled()` | no-op if a job with that name exists; with several cron expressions, if any of their jobs exists |
+| `schedule()` | returns `List<Async.Result>`; with `TrackSchedules__c` set to `Yes` a trigger also writes one `AsyncSchedule__c` row per scheduled job, a moment later, in another transaction |
 
 `CronBuilder` helpers: `everyHour(minute)`, `everyXHours(x, minute)`, `everyDay(hour, minute)`,
 `everyXDays(x, hour, minute)`, `everyMonth(day, hour, minute)`, `everyXMonths(x, day, hour, minute)`,
@@ -211,6 +212,7 @@ applies to that job. Wrong values degrade and record why, they never stop a job.
 | `StoreJobPayload__c` | Picklist `Yes`/`No` | store a snapshot for `requeue()`; `No` on a job beats `Yes` on `All` |
 | `JobSerializerClass__c` | Text | a `global` `Async.JobSerializer`, packaged installs only |
 | `TrackJobProgress__c` | Picklist `Yes`/`No` | write the row at enqueue as `ENQUEUED` and update it in place, with `StartedAt__c` / `FinishedAt__c`; implies a row for every outcome; `No` on a job beats `Yes` on `All` |
+| `TrackSchedules__c` | Picklist `Yes`/`No` | write an `AsyncSchedule__c` row for every scheduled job; off by default; blank on a job record follows `All`; `No` on a job beats `Yes` on `All`; when off, `schedule()` writes nothing |
 | `MaxRecordLinks__c` | Number | links stored per job through `linkRecord(s)` and `linkExternalRecord(s)`, on the builder or inside `work()`; blank is 5000, which is also the ceiling |
 
 In tests, inject them: `AsyncMock.jobSettings(new List<QueueableJobSetting__mdt>{ ... })`.
@@ -234,14 +236,25 @@ need the `AsyncRequeue` custom permission from the `AsyncRequeueAccess` permissi
 | `StartedAt__c`, `FinishedAt__c`, `NextAttemptAt__c`, `DelayMinutes__c` | timing; `NextAttemptAt__c` is the next retry or the start of an enqueued delayed job, `DelayMinutes__c` the delay set on the job; `Running` and `Delayed` are not stored, the record page derives them |
 | `ParentCustomJobId__c`, `AddedByCustomJobId__c`, `ChunkRunId__c`, `ChunkPage__c`, `ChunkPages__c`, `Dependencies__c` | finalizer parent, the running job that added this one, chunk run position, `dependsOn` rules as JSON |
 | `ClassName__c`, `CustomJobId__c`, `SalesforceJobId__c`, `ChainId__c` | identity |
-| `Result__c`, `ExceptionType__c`, `ExceptionMessage__c` | outcome |
-| `RetryAttempts__c`, `RetryHistory__c` | one line per attempt, plus configuration warnings |
+| `CronTriggerId__c` | the schedule whose run wrote this row: the queueable it started, or a failure of the batch it started |
+| `Result__c`, `ExceptionType__c`, `ExceptionMessage__c` | outcome; a message over 32,768 characters is cut |
+| `RetryAttempts__c`, `RetryHistory__c` | one line per attempt, plus configuration warnings; cut at 32,768 characters |
 | `DependsOnResult__c`, `RequiredOutcome__c`, `ActualOutcome__c`, `SkipReason__c` | why a dependent job ran or was skipped |
 | `JobPayload__c`, `PayloadSize__c`, `RequeueStatus__c`, `RequeuedFrom__c` | requeue |
 | `BatchPhase__c`, `BatchScope__c`, `BatchScopeTruncated__c` | batch failures only: `START` / `EXECUTE` / `FINISH`, the failed record ids, and whether Salesforce cut that list short |
 
 Old rows do not delete themselves. Schedule `AsyncResultCleanupBatch` with
-`failedOlderThanDays(n)` and/or `othersOlderThanDays(n)`.
+`failedOlderThanDays(n)` and/or `othersOlderThanDays(n)`. `preview()` on the same object returns
+`AsyncResultCleanupBatch.Preview` (`failed`, `others`, `orphanSchedules`) and deletes nothing.
+
+## `AsyncSchedule__c`
+
+Off by default, turn it on with `TrackSchedules__c`. One row per job scheduled through Async Lib, because `CronTrigger` does not say what it runs:
+`CronTriggerId__c` (unique), `JobType__c` (`QUEUEABLE`, `CHUNK`, `BATCHABLE`, `SCHEDULABLE`),
+`ClassName__c`, `ScopeSize__c` (records per batch `execute()` or per chunk page, else empty),
+`LastRunId__c` (the latest run: `AsyncApexJob` id for a batch, `AsyncResult__c.ChainId__c` for a
+queueable or chunk run). Read access through
+`AsyncResultAccess`. [Schedulable](/api/schedulable#asyncschedule-c).
 
 ## `AsyncMock`
 
@@ -324,6 +337,13 @@ Async.queueable(new NightlyJob())
     .name('Nightly')
     .cronExpression(new CronBuilder().everyDay(2, 0))
     .skipWhenAlreadyScheduled()
+    .schedule();
+
+Async.chunk(new RecalcJob(), ChunkSource.query('SELECT Id FROM Account WHERE LastModifiedDate = YESTERDAY'))
+    .chunkSize(200)
+    .asSchedulable()
+    .name('Nightly recalc')
+    .cronExpression(new CronBuilder().everyDay(3, 0))
     .schedule();
 ```
 
@@ -432,10 +452,18 @@ Things that read as bugs and are not, and things agents get wrong on the first t
   50-queueable limit on its own. Do not batch enqueues by hand.
 - **Jobs chained inside `work()` join the running chain.** Use `Async.queueable(...).chain()` or
   `.enqueue()` from inside a job, never `System.enqueueJob`, or you spend the transaction's single
-  enqueue slot on a job the chain does not know about.
+  enqueue slot on a job the chain does not know about. The same goes for `onFinalFailure`: a job
+  started there with `Async.queueable(...)` runs in the chain of the job that failed.
 - **A failed job does not stop the chain.** It stops its own work. Chain control is
   `dependsOn(...)`, `Async.stopChain()` or `Async.skipJob(...)`, and the safe place to call the
-  last two is a finalizer. [Failures and the Chain](/explanations/failures-and-the-chain).
+  last two is a finalizer or `onFinalFailure`.
+  [Failures and the Chain](/explanations/failures-and-the-chain).
+- **Six failed runs do not end a chain.** Salesforce refuses the enqueue from a finalizer at the
+  sixth failed run of a chain. Every attempt of a retried job counts, and a run that succeeds in
+  between does not reset the count. Async Lib starts the next job from a one-off scheduled job a
+  minute or two later, so expect a pause and a short-lived `QueueableChainSchedulable/...` entry
+  under Scheduled Jobs. Do not add a workaround.
+  [When the finalizer cannot enqueue](/explanations/failures-and-the-chain#when-the-finalizer-cannot-enqueue).
 - **`Invalid conversion from runtime type ... to Datetime` in the debug log is expected.** The
   framework throws and catches it once per job to read the class name.
   [Expected Exceptions](/explanations/expected-exceptions-in-debug-logs).
@@ -448,14 +476,28 @@ Things that read as bugs and are not, and things agents get wrong on the first t
   is on, a payload is stored and the job failed or was skipped, or the job is linked to a record
   with `linkRecord(s)` / `linkExternalRecord(s)`. Do not query `AsyncResult__c` and expect a row
   otherwise.
+- **An `AsyncSchedule__c` row does not prove the job is still scheduled.** Salesforce gives no signal
+  when a job is unscheduled, so the row goes with the next `schedule()` or cleanup run. Start from
+  `CronTrigger` and join on `CronTriggerId__c`.
+- **A schedule runs one job.** `schedule()` throws for a builder with more than one job or with
+  `dependsOn(...)`. Schedule a queueable that builds the chain in `work()`.
+- **A scheduled chunk run keeps its bind values.** The query runs again every time, the binds do not
+  change. Use a date literal such as `YESTERDAY`, not `Date.today()` in a bind.
+- **A scheduled chunk run refuses `ChunkSource.of(...)` and `cursor(...)`.** Use `query(...)` for the
+  records of each run, `ofIds(...)` for a set you chose.
+- **`AsyncSchedule__c` rows are written by another transaction.** `schedule()` publishes the platform event
+  `AsyncLibEvent__e` and a trigger writes the row, so setup DML works before and after `schedule()`.
+  In a test, call `Test.getEventBus().deliver()` before reading the row. Its `CreatedById` is
+  Automated Process; who scheduled the job is `CronTrigger.CreatedById`.
 - **Linked records are rows, not context fields.** `JobContext` and `FailureContext` have no
   `links`; query `AsyncResultLink__c` by `AsyncResult__r.CustomJobId__c`. On a chunk run
   the builder's `linkRecords()` links the first page only; each page links its own in `work()`.
 - **`Source__c` is never guessed.** `linkRecord(s)` takes an `Id`, so it stamps `Salesforce` and
   the object name. `linkExternalRecord(s)` stores `source` and `objectName` exactly as given; a
   key that happens to look like an Id is not promoted. Same key under two sources is two links.
-- **`nextInChain()`, `Async.linkRecord(s)` and `Async.linkExternalRecord(s)` only work from inside a running job.** All throw
-  anywhere else. `nextInChain()` also refuses `priority()`: a job placed next runs before any
+- **`nextInChain()`, `Async.linkRecord(s)` and `Async.linkExternalRecord(s)` need a running job.** Call them
+  in `work()`. All three also work in `onFinalFailure`, on the job that failed. Outside a job all
+  three throw. `nextInChain()` also refuses `priority()`: a job placed next runs before any
   priority. [Job Timeline](/features/job-timeline).
 - **`Running` is never written to `AsyncResult__c`.** With `TrackJobProgress__c` a row is `ENQUEUED`
   until it settles; the record page reads `AsyncApexJob.Status` to tell queued from running.
@@ -477,6 +519,11 @@ Things that read as bugs and are not, and things agents get wrong on the first t
   no retry, no finalizer and no chaining, on purpose: a batch has no Transaction Finalizer to build
   them on. Write a batch only for sharing recalculation, a non-record scope, or more than 100
   million cursor rows a day. [Batch or Chunk?](/explanations/batch-or-chunk).
+- **A chain ends when its next job cannot start**, for example with a `delay()` over 10 minutes,
+  unless that job has `continueOnJobEnqueueFail()`. Salesforce still shows `Completed`. The reason is
+  an `AsyncResult__c` row with `Status__c` = `FRAMEWORK_ERROR` that names the job, and in a test
+  `Test.stopTest()` throws it. With the flag the job's own row reads `FAILED` and the chain goes on.
+  [When Async Lib itself fails](/explanations/failures-and-the-chain#when-async-lib-itself-fails).
 - **`chain()` alone runs nothing.** Something has to call `enqueue()` before the transaction ends,
   and a chain that is never started is dropped without an error. Services call `chain()`, the entry
   point ends with `Async.queueable().enqueue()`.

@@ -53,6 +53,26 @@ new AsyncResultCleanupBatch().othersOlderThanDays(30);
 new AsyncResultCleanupBatch().failedOlderThanDays(90).othersOlderThanDays(30);
 ```
 
+## See What Would Go
+
+`preview()` counts with the same rules the batch deletes by, and deletes nothing:
+
+```apex
+AsyncResultCleanupBatch.Preview preview = new AsyncResultCleanupBatch()
+    .failedOlderThanDays(90)
+    .othersOlderThanDays(30)
+    .preview();
+System.debug(preview.failed + ', ' + preview.others + ', ' + preview.orphanSchedules);
+```
+
+A track without a retention counts 0. With none configured it throws, same as the batch.
+
+## Rows of Unscheduled Jobs
+
+When the batch finishes it also deletes the [`AsyncSchedule__c`](/api/schedulable#asyncschedule-c)
+rows whose scheduled job is gone, whatever the retention. `schedule()` removes them too, so there
+are rarely many. One run takes up to 5,000.
+
 ## Rules
 
 - Retention days must be greater than zero. `failedOlderThanDays(0)` or a
@@ -81,7 +101,8 @@ btcdev.Async.batchable(
 ```
 
 The scheduled job shows under Setup, Scheduled Jobs, with the name you gave it. The rows it
-deletes are `btcdev__AsyncResult__c` and, through the master-detail, `btcdev__AsyncResultLink__c`.
+deletes are `btcdev__AsyncResult__c`, through the master-detail `btcdev__AsyncResultLink__c`, and
+`btcdev__AsyncSchedule__c` for jobs that are no longer scheduled.
 Nothing else is needed: no permission set, no serializer, the batch runs in system mode. See
 [Installing as a Package](/introduction/packaged-install) for the prefix rules.
 

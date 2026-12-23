@@ -17,7 +17,10 @@ private class AsyncCallableTest {
         );
 
         Assert.isTrue(Pattern.matches('\\d+\\.\\d+\\.\\d+', (String) description.get('version')));
-        Assert.areEqual(new List<Object>{ 'describe', 'requeue' }, description.get('actions'));
+        Assert.areEqual(
+            new List<Object>{ 'cleanup', 'cleanupPreview', 'describe', 'requeue' },
+            description.get('actions')
+        );
         String prefix = AsyncResult__c.SObjectType.getDescribe()
             .getName()
             .removeEnd('AsyncResult__c');
@@ -25,9 +28,112 @@ private class AsyncCallableTest {
         Map<String, Object> objects = (Map<String, Object>) description.get('objects');
         Assert.areEqual(prefix + 'AsyncResult__c', objects.get('AsyncResult__c'));
         Assert.areEqual(prefix + 'AsyncResultLink__c', objects.get('AsyncResultLink__c'));
+        Assert.areEqual(prefix + 'AsyncSchedule__c', objects.get('AsyncSchedule__c'));
         Assert.areEqual(
             prefix + 'QueueableJobSetting__mdt',
             objects.get('QueueableJobSetting__mdt')
+        );
+    }
+
+    @IsTest
+    private static void shouldDescribeTheClassesThatWrapASchedule() {
+        Map<String, Object> description = (Map<String, Object>) JSON.deserializeUntyped(
+            (String) callable().call('describe', null)
+        );
+
+        String namespace = (String) description.get('namespace');
+        String classPrefix = String.isEmpty(namespace) ? '' : namespace + '.';
+        Assert.areEqual(
+            new Map<String, Object>{
+                classPrefix + 'QueueableSchedulable' => 'QUEUEABLE',
+                classPrefix + 'ChunkSchedulable' => 'CHUNK',
+                classPrefix + 'BatchableSchedulable' => 'BATCHABLE',
+                classPrefix + 'QueueableChainSchedulable' => 'CHAIN_START'
+            },
+            (Map<String, Object>) description.get('schedulerClasses')
+        );
+    }
+
+    @IsTest
+    private static void shouldPreviewACleanupWithoutDeletingAnything() {
+        insertOldResults(QueueableManager.STATUS_FAILED, 2);
+        insertOldResults(QueueableManager.STATUS_COMPLETED, 3);
+
+        String answer = (String) callable()
+            .call(
+                'cleanupPreview',
+                new Map<String, Object>{ 'failedOlderThanDays' => 30, 'othersOlderThanDays' => 30 }
+            );
+
+        Map<String, Object> preview = (Map<String, Object>) JSON.deserializeUntyped(answer);
+        Assert.areEqual(
+            new Map<String, Object>{ 'failed' => 2, 'others' => 3, 'orphanSchedules' => 0 },
+            preview
+        );
+        Assert.areEqual(5, [SELECT COUNT() FROM AsyncResult__c]);
+    }
+
+    @IsTest
+    private static void shouldStartACleanupAndAnswerWithTheBatchJobId() {
+        insertOldResults(QueueableManager.STATUS_FAILED, 2);
+        insertOldResults(QueueableManager.STATUS_COMPLETED, 3);
+
+        Test.startTest();
+        String answer = (String) callable()
+            .call(
+                'cleanup',
+                new Map<String, Object>{ 'othersOlderThanDays' => 30, 'scopeSize' => 2000 }
+            );
+        Test.stopTest();
+
+        Map<String, Object> outcome = (Map<String, Object>) JSON.deserializeUntyped(answer);
+        Id batchJobId = (Id) outcome.get('batchJobId');
+        Assert.areEqual(
+            'Completed',
+            [SELECT Status FROM AsyncApexJob WHERE Id = :batchJobId].Status
+        );
+        Assert.areEqual(
+            2,
+            [SELECT COUNT() FROM AsyncResult__c WHERE Status__c = :QueueableManager.STATUS_FAILED]
+        );
+        Assert.areEqual(2, [SELECT COUNT() FROM AsyncResult__c], 'No retention, not touched.');
+    }
+
+    @IsTest
+    private static void shouldRefuseACleanupWithoutRetention() {
+        for (String action : new List<String>{ 'cleanup', 'cleanupPreview' }) {
+            Assert.areEqual(
+                AsyncResultCleanupBatch.ERROR_MESSAGE_NO_RETENTION_CONFIGURED,
+                rejectionOf(action, null)
+            );
+        }
+        Assert.areEqual(0, [SELECT COUNT() FROM AsyncApexJob]);
+    }
+
+    @IsTest
+    private static void shouldRefuseACleanupWithInvalidNumbers() {
+        for (String action : new List<String>{ 'cleanup', 'cleanupPreview' }) {
+            Assert.areEqual(
+                AsyncResultCleanupBatch.ERROR_MESSAGE_INVALID_RETENTION_DAYS,
+                rejectionOf(action, new Map<String, Object>{ 'failedOlderThanDays' => 0 })
+            );
+            String unreadable = rejectionOf(
+                action,
+                new Map<String, Object>{ 'othersOlderThanDays' => 'a month' }
+            );
+            Assert.isTrue(
+                unreadable.startsWith(
+                    'AsyncCallable action "' + action + '" could not read its arguments: '
+                ),
+                unreadable
+            );
+        }
+        Assert.areEqual(
+            'Scope size must be greater than zero.',
+            rejectionOf(
+                'cleanup',
+                new Map<String, Object>{ 'failedOlderThanDays' => 30, 'scopeSize' => 0 }
+            )
         );
     }
 
@@ -97,7 +203,7 @@ private class AsyncCallableTest {
         Assert.areEqual(
             String.format(
                 QueueableManager.ERROR_MESSAGE_CALLABLE_UNKNOWN_ACTION,
-                new List<String>{ 'abortEverything', 'describe, requeue' }
+                new List<String>{ 'abortEverything', 'cleanup, cleanupPreview, describe, requeue' }
             ),
             message
         );
@@ -142,6 +248,27 @@ private class AsyncCallableTest {
 
     private static Callable callable() {
         return (Callable) Type.forName('AsyncCallable').newInstance();
+    }
+
+    private static String rejectionOf(String action, Map<String, Object> args) {
+        try {
+            callable().call(action, args);
+        } catch (IllegalArgumentException expected) {
+            return expected.getMessage();
+        }
+        Assert.fail('The arguments should have been rejected.');
+        return null;
+    }
+
+    private static void insertOldResults(String status, Integer howMany) {
+        List<AsyncResult__c> results = new List<AsyncResult__c>();
+        for (Integer i = 0; i < howMany; i++) {
+            results.add(new AsyncResult__c(Status__c = status));
+        }
+        insert results;
+        for (AsyncResult__c result : results) {
+            Test.setCreatedDate(result.Id, System.now().addDays(-31));
+        }
     }
 
     private static AsyncResult__c storedFailure(String tag) {

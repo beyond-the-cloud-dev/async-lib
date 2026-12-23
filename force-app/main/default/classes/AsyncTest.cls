@@ -9,6 +9,8 @@
  * - EmptyStatementBlock: It is test class, some methods are just to create jobs placeholders
  * - NcssTypeCount / CyclomaticComplexity / CognitiveComplexity: splitting would scatter the
  *   shared job fixtures across files
+ * - OperationWithLimitsInLoop: two helpers use up a limit on purpose, DML statements and
+ *   queueable jobs
  **/
 @SuppressWarnings(
     'PMD.ApexAssertionsShouldIncludeMessage,PMD.EmptyStatementBlock,PMD.NcssTypeCount,PMD.CyclomaticComplexity,PMD.CognitiveComplexity'
@@ -973,6 +975,40 @@ private class AsyncTest implements Database.Batchable<SObject> {
         Assert.areEqual('0 30 10 * * ? *', triggers[0].CronExpression);
         Assert.areEqual(30, triggers[0].NextFireTime.minute());
         Assert.areEqual(10, triggers[0].NextFireTime.hour());
+    }
+
+    @IsTest
+    static void shouldSkipEveryCronOfABuilderThatIsAlreadyScheduled() {
+        Assert.areEqual(4, scheduleEveryFifteenMinutesUnlessScheduled().size());
+
+        Assert.isTrue(scheduleEveryFifteenMinutesUnlessScheduled().isEmpty());
+
+        String namePattern = TEST_SCHEDULABLE_JOB_NAME + '%';
+        Assert.areEqual(
+            4,
+            [
+                SELECT COUNT()
+                FROM CronTrigger
+                WHERE State = 'WAITING' AND CronJobDetail.Name LIKE :namePattern
+            ]
+        );
+    }
+
+    @IsTest
+    static void shouldSkipWhenOnlySomeCronsOfABuilderAreStillScheduled() {
+        List<Async.Result> scheduled = scheduleEveryFifteenMinutesUnlessScheduled();
+        System.abortJob(scheduled[0].salesforceJobId);
+
+        Assert.isTrue(scheduleEveryFifteenMinutesUnlessScheduled().isEmpty());
+    }
+
+    private static List<Async.Result> scheduleEveryFifteenMinutesUnlessScheduled() {
+        return Async.queueable(new SuccessfulQueueableTest())
+            .asSchedulable()
+            .name(TEST_SCHEDULABLE_JOB_NAME)
+            .cronExpression(new CronBuilder().buildForEveryXMinutes(15))
+            .skipWhenAlreadyScheduled()
+            .schedule();
     }
 
     @IsTest
@@ -3804,6 +3840,29 @@ private class AsyncTest implements Database.Batchable<SObject> {
     }
 
     @IsTest
+    private static void shouldRecordTheFailedJobWhenItsRetryCannotBePrepared() {
+        QueueableJobSettings.jobSettingByName = payloadStorageOn();
+        FailingRetryResetJob job = new FailingRetryResetJob();
+        job.maxRetries = 1;
+        job.continueOnJobExecuteFail = true;
+        QueueableChain chain = chainRunning(job);
+
+        chain.executeCurrentJob(new AsyncMock.MockQueueableContext());
+        chain.enqueueNextJobIfAnyFromFinalizer(committed());
+
+        AsyncResult__c failure = [
+            SELECT Status__c, RetryHistory__c, JobPayload__c
+            FROM AsyncResult__c
+        ];
+        Assert.areEqual(QueueableManager.STATUS_FAILED, failure.Status__c);
+        Assert.isTrue(
+            failure.RetryHistory__c.contains('reset failed'),
+            'The row says why there was no second attempt: ' + failure.RetryHistory__c
+        );
+        Assert.isNotNull(failure.JobPayload__c, 'The job can still be requeued.');
+    }
+
+    @IsTest
     private static void shouldIncludeTheUnderlyingCauseInTheDeepCloneError() {
         DeepCloneFailJob job = new DeepCloneFailJob();
         job.deepClone = true;
@@ -3843,7 +3902,7 @@ private class AsyncTest implements Database.Batchable<SObject> {
         Test.startTest();
         try {
             finalizer.execute(committed());
-            Assert.fail('A framework failure must not be swallowed.');
+            Assert.fail('A test of a chain that cannot advance has to fail.');
         } catch (Exception expectedFrameworkFailure) {
             Assert.isNotNull(expectedFrameworkFailure);
         }
@@ -3865,6 +3924,425 @@ private class AsyncTest implements Database.Batchable<SObject> {
         Assert.isTrue(
             fault.ExceptionMessage__c.contains(QueueableManager.ISSUES_URL),
             'The message says where to report a library bug.'
+        );
+    }
+
+    @IsTest
+    private static void shouldKeepWhatTheFinalizerSavedWhenTheNextJobCannotStart() {
+        QueueableChainFinalizer.rethrowsInTests = false;
+        QueueableJobSettings.jobSettingByName = resultsEnabledForAll();
+
+        Test.startTest();
+        Async.queueable(markerJob('A', false)).name('Finished').chain();
+        Async.queueable(markerJob('B', false)).name('Broken').delay(11).enqueue();
+        Test.stopTest();
+
+        List<AsyncResult__c> rows = [
+            SELECT
+                Status__c,
+                JobName__c,
+                ChainId__c,
+                CustomJobId__c,
+                FinishedAt__c,
+                ExceptionMessage__c
+            FROM AsyncResult__c
+            ORDER BY ChainSequence__c
+        ];
+        Assert.areEqual(2, rows.size());
+        Assert.areEqual(QueueableManager.STATUS_COMPLETED, rows[0].Status__c);
+        Assert.areEqual('Finished', rows[0].JobName__c);
+        Assert.areEqual(QueueableManager.STATUS_FRAMEWORK_ERROR, rows[1].Status__c);
+        Assert.areEqual('Broken', rows[1].JobName__c, 'The row names the job that did not start.');
+        Assert.isTrue(rows[1].ExceptionMessage__c.contains('Delay'), rows[1].ExceptionMessage__c);
+        Assert.isNotNull(rows[1].FinishedAt__c);
+        Assert.areEqual(rows[0].ChainId__c, rows[1].ChainId__c);
+        Assert.areNotEqual(rows[0].CustomJobId__c, rows[1].CustomJobId__c, 'One row per job.');
+    }
+
+    @IsTest
+    private static void shouldKeepTheRowsOfWaitingJobsWhenTheNextJobCannotStart() {
+        QueueableChainFinalizer.rethrowsInTests = false;
+        QueueableJobSettings.jobSettingByName = trackProgressForAll();
+
+        Test.startTest();
+        Async.queueable(markerJob('A', false)).chain();
+        Async.queueable(markerJob('B', false)).linkRecord(fakeAccountId(7)).delay(11).chain();
+        Async.queueable(markerJob('C', false)).enqueue();
+        Test.stopTest();
+
+        List<AsyncResult__c> rows = [
+            SELECT Status__c, (SELECT Key__c FROM Links__r)
+            FROM AsyncResult__c
+            ORDER BY ChainSequence__c
+        ];
+        Assert.areEqual(3, rows.size(), 'The waiting row turns into the failure, C keeps its row.');
+        Assert.areEqual(QueueableManager.STATUS_COMPLETED, rows[0].Status__c);
+        Assert.areEqual(QueueableManager.STATUS_FRAMEWORK_ERROR, rows[1].Status__c);
+        Assert.areEqual(1, rows[1].Links__r.size(), 'The failure stays visible on its record.');
+        Assert.areEqual(QueueableManager.STATUS_ENQUEUED, rows[2].Status__c);
+    }
+
+    @IsTest
+    private static void shouldShowTheFailedAttemptToTheRetryReset() {
+        HistoryReadingResetJob job = new HistoryReadingResetJob();
+        job.maxRetries = 1;
+        job.continueOnJobExecuteFail = true;
+        QueueableChain chain = chainRunning(job);
+
+        chain.executeCurrentJob(new AsyncMock.MockQueueableContext());
+        chain.enqueueNextJobIfAnyFromFinalizer(committed());
+
+        HistoryReadingResetJob retry = (HistoryReadingResetJob) chain.jobs[0];
+        Assert.isTrue(
+            retry.historySeenByReset?.contains('Attempt 1') == true,
+            'The reset has no other way to see why the last attempt failed: ' +
+            retry.historySeenByReset
+        );
+    }
+
+    @IsTest
+    private static void shouldSkipJobsThatDependOnAJobThatCouldNotStart() {
+        QueueableJobSettings.jobSettingByName = resultsEnabledForAll();
+
+        Test.startTest();
+        Async.Result broken = Async.queueable(markerJob('B', false))
+            .delay(11)
+            .continueOnJobEnqueueFail()
+            .chain();
+        Async.queueable(markerJob('C', false))
+            .name('Compensation')
+            .dependsOn(Async.after(broken).failed())
+            .enqueue();
+        Test.stopTest();
+
+        AsyncResult__c compensation = [
+            SELECT Status__c
+            FROM AsyncResult__c
+            WHERE JobName__c = 'Compensation'
+        ];
+        Assert.areEqual(
+            QueueableManager.STATUS_SKIPPED_DEPENDENCY,
+            compensation.Status__c,
+            'A job that never ran has no outcome, not even a failure.'
+        );
+    }
+
+    @IsTest
+    private static void shouldRecordAJobThatCouldNotStartAsFailed() {
+        QueueableJobSettings.jobSettingByName = resultsEnabledForAll();
+
+        Test.startTest();
+        Async.queueable(markerJob('A', false)).chain();
+        Async.queueable(markerJob('B', false))
+            .name('Broken')
+            .delay(11)
+            .continueOnJobEnqueueFail()
+            .chain();
+        Async.queueable(markerJob('C', false)).enqueue();
+        Test.stopTest();
+
+        AsyncResult__c broken = [
+            SELECT Status__c, ExceptionMessage__c
+            FROM AsyncResult__c
+            WHERE JobName__c = 'Broken'
+        ];
+        Assert.areEqual(
+            QueueableManager.STATUS_FAILED,
+            broken.Status__c,
+            'A job that never ran did not complete.'
+        );
+        Assert.isTrue(broken.ExceptionMessage__c.contains('Delay'), broken.ExceptionMessage__c);
+        Assert.areEqual(1, accountCount('C'), 'The chain goes on without it.');
+    }
+
+    @IsTest
+    private static void shouldStartTheNextJobFromAScheduleWhenTheFinalizerCannotEnqueue() {
+        QueueableChain chain = chainRunning(markerJob('RAN', false));
+        chain.addJob(markerJob('WAITING', false));
+        chain.executeCurrentJob(new AsyncMock.MockQueueableContext());
+        useUpAllQueueableJobs();
+
+        chain.enqueueNextJobIfAnyFromFinalizer(committed());
+
+        Assert.areEqual(
+            1,
+            scheduledChainStarts(),
+            'Something in the finalizer used its only enqueue, and the chain still goes on.'
+        );
+    }
+
+    @IsTest
+    private static void shouldStartTheNextJobFromAScheduleAtTheSixthFailedRun() {
+        QueueableChain chain = chainOfMarkerJobs(7);
+
+        settleRuns(chain, 5, rolledBack());
+        Integer startsAfterFiveFailedRuns = scheduledChainStarts();
+        settleRuns(chain, 1, rolledBack());
+
+        Assert.areEqual(
+            0,
+            startsAfterFiveFailedRuns,
+            'Salesforce lets a finalizer enqueue after five failed runs.'
+        );
+        Assert.areEqual(
+            1,
+            scheduledChainStarts(),
+            'It refuses at the sixth, so the next job starts from a schedule.'
+        );
+    }
+
+    @IsTest
+    private static void shouldKeepCountingFailedRunsAfterARunThatSucceeds() {
+        QueueableChain chain = chainOfMarkerJobs(8);
+
+        settleRuns(chain, 5, rolledBack());
+        settleRuns(chain, 1, committed());
+        settleRuns(chain, 1, rolledBack());
+
+        Assert.areEqual(
+            1,
+            scheduledChainStarts(),
+            'Salesforce does not start its count again when a run succeeds.'
+        );
+    }
+
+    @IsTest
+    private static void shouldCountFailedRunsFromZeroAfterAScheduledStart() {
+        QueueableChain chain = chainOfMarkerJobs(8);
+        settleRuns(chain, 6, rolledBack());
+
+        chain.enqueueNextJobIfAny();
+        settleRuns(chain, 1, rolledBack());
+
+        Assert.areEqual(1, scheduledChainStarts(), 'Only the sixth failure needed a schedule.');
+        Assert.isNotNull(
+            chain.jobs[7].salesforceJobId,
+            'A scheduled start is a new run for Salesforce, so the finalizer may enqueue again.'
+        );
+    }
+
+    @IsTest
+    private static void shouldRecordAScheduledStartThatCannotEnqueueItsJob() {
+        QueueableChainFinalizer.rethrowsInTests = false;
+        QueueableChain chain = chainThatCannotStart();
+
+        Test.startTest();
+        chain.executeOrReplaceInitialQueueableChainSchedulableJob();
+        Test.stopTest();
+
+        AsyncResult__c failure = [SELECT Status__c, ExceptionMessage__c FROM AsyncResult__c];
+        Assert.areEqual(QueueableManager.STATUS_FRAMEWORK_ERROR, failure.Status__c);
+        Assert.isTrue(failure.ExceptionMessage__c.contains('Delay'), failure.ExceptionMessage__c);
+        Assert.areEqual(
+            0,
+            scheduledChainStarts(),
+            'A start that failed must not fire again tomorrow.'
+        );
+    }
+
+    @IsTest
+    private static void shouldFailATestWhoseScheduledStartCannotEnqueueItsJob() {
+        QueueableChainSchedulable scheduledStart = new QueueableChainSchedulable(
+            chainThatCannotStart()
+        );
+
+        try {
+            scheduledStart.execute(null);
+            Assert.fail('A test of a chain that cannot start has to fail.');
+        } catch (Exception expectedFrameworkFailure) {
+            Assert.isTrue(
+                expectedFrameworkFailure.getMessage().contains('Delay'),
+                expectedFrameworkFailure.getMessage()
+            );
+        }
+    }
+
+    @IsTest
+    private static void shouldRecordTheFailureOnThePageAfterWhichAChunkRunCannotGoOn() {
+        QueueableChainFinalizer.rethrowsInTests = false;
+        List<Account> accounts = new List<Account>{
+            new Account(Name = '1'),
+            new Account(Name = '2')
+        };
+        insert accounts;
+
+        Test.startTest();
+        Async.chunk(new FailingChunkResetJob(), ChunkSource.of(accounts)).chunkSize(1).enqueue();
+        Test.stopTest();
+
+        AsyncResult__c failure = [
+            SELECT Status__c, ChunkRunId__c, ChunkPage__c, ExceptionMessage__c
+            FROM AsyncResult__c
+        ];
+        Assert.areEqual(QueueableManager.STATUS_FRAMEWORK_ERROR, failure.Status__c);
+        Assert.isNotNull(failure.ChunkRunId__c, 'The page shows that the run has ended.');
+        Assert.areEqual(1, failure.ChunkPage__c);
+        Assert.isTrue(failure.ExceptionMessage__c.contains(CUSTOM_ERROR_MESSAGE));
+    }
+
+    @IsTest
+    private static void shouldRecordAFrameworkFailureWhenNoDmlIsLeft() {
+        useUpAllDmlStatements();
+
+        Boolean isRecorded = new AsyncResultWriter()
+            .recordFrameworkFailure('chain', null, new DmlException('Original failure'));
+        Test.getEventBus().deliver();
+
+        Assert.isTrue(isRecorded);
+        AsyncResult__c failure = [SELECT Status__c, ChainId__c FROM AsyncResult__c];
+        Assert.areEqual(QueueableManager.STATUS_FRAMEWORK_ERROR, failure.Status__c);
+        Assert.areEqual('chain', failure.ChainId__c);
+    }
+
+    @IsTest
+    private static void shouldRecordAFailureOnTheChainWhenEveryJobHasItsResult() {
+        QueueableJob recordedJob = markerJob('RECORDED', false);
+        recordedJob.isProcessed = true;
+        recordedJob.resultCreated = true;
+        QueueableChain chain = new QueueableChain();
+        chain.addJob(recordedJob);
+
+        chain.recordFrameworkFailure(new DmlException('Failed after the last result'));
+
+        AsyncResult__c failure = [SELECT ChainId__c, CustomJobId__c FROM AsyncResult__c];
+        Assert.areEqual(recordedJob.chainId, failure.ChainId__c);
+        Assert.isNull(failure.CustomJobId__c, 'The job keeps its own result row.');
+    }
+
+    @IsTest
+    private static void shouldRecordAFrameworkFailureOfAJobWhosePayloadDoesNotFitAnEvent() {
+        QueueableJob failedJob = markerJob('FAILED', true);
+        failedJob.customJobId = 'failed-job';
+        failedJob.hasFailed = true;
+        failedJob.requeueStatus = AsyncRequeue.STATUS_STORED;
+        failedJob.requeuePayload = 'x'.repeat(131072);
+        useUpAllDmlStatements();
+
+        Boolean isRecorded = new AsyncResultWriter()
+            .recordFrameworkFailure('chain', failedJob, new DmlException('Original failure'));
+        Test.getEventBus().deliver();
+
+        Assert.isTrue(isRecorded);
+        AsyncResult__c failure = [
+            SELECT CustomJobId__c, JobPayload__c, RequeueStatus__c
+            FROM AsyncResult__c
+        ];
+        Assert.areEqual('failed-job', failure.CustomJobId__c);
+        Assert.isNull(failure.JobPayload__c);
+        Assert.isNull(failure.RequeueStatus__c, 'A row without a payload cannot be requeued.');
+    }
+
+    @IsTest
+    private static void shouldThrowWhenAFrameworkFailureCannotBeRecordedAnywhere() {
+        QueueableChainFinalizer.rethrowsInTests = false;
+        QueueableChain chain = new QueueableChain();
+        chain.addJob(markerJob('NEVER-RAN', false));
+        useUpAllDmlStatements();
+        useUpAllEventPublishes();
+        Exception thrown;
+
+        try {
+            new QueueableChainFinalizer(chain).execute(committed());
+        } catch (Exception frameworkFailure) {
+            thrown = frameworkFailure;
+        }
+
+        Assert.isNotNull(thrown, 'A failure is recorded or thrown, never lost.');
+    }
+
+    @IsTest
+    private static void shouldRecordTheFailureOnTheJobWhoseResultCannotBeSaved() {
+        QueueableChainFinalizer.rethrowsInTests = false;
+        QueueableJobSettings.jobSettingByName = resultsEnabledForAll();
+
+        Test.startTest();
+        Async.queueable(new UnsavableResultJob()).name('Ran').continueOnJobExecuteFail().enqueue();
+        Test.stopTest();
+
+        AsyncResult__c failure = [SELECT Status__c, JobName__c FROM AsyncResult__c];
+        Assert.areEqual(QueueableManager.STATUS_FRAMEWORK_ERROR, failure.Status__c);
+        Assert.areEqual('Ran', failure.JobName__c, 'Not the urgent job that sorts before it.');
+    }
+
+    @IsTest
+    private static void shouldTurnTheWaitingRowIntoTheFailureWhenTheResultCannotBeSaved() {
+        QueueableChainFinalizer.rethrowsInTests = false;
+        QueueableJobSettings.jobSettingByName = trackProgressForAll();
+
+        Test.startTest();
+        Async.queueable(new UnsavableResultJob()).name('Ran').continueOnJobExecuteFail().enqueue();
+        Test.stopTest();
+
+        AsyncResult__c onlyRow = [SELECT Status__c FROM AsyncResult__c WHERE JobName__c = 'Ran'];
+        Assert.areEqual(QueueableManager.STATUS_FRAMEWORK_ERROR, onlyRow.Status__c);
+    }
+
+    @IsTest
+    private static void shouldCutAFailureMessageThatIsTooLongForItsField() {
+        QueueableJobSettings.jobSettingByName = resultsEnabledForAll();
+
+        Test.startTest();
+        Async.queueable(longMessageJob(tooLongFor(AsyncResult__c.ExceptionMessage__c)))
+            .continueOnJobExecuteFail()
+            .chain();
+        Async.queueable(markerJob('AFTER', false)).enqueue();
+        Test.stopTest();
+
+        AsyncResult__c failure = [
+            SELECT ExceptionMessage__c
+            FROM AsyncResult__c
+            WHERE Status__c = :QueueableManager.STATUS_FAILED
+        ];
+        Assert.areEqual(
+            AsyncResult__c.ExceptionMessage__c.getDescribe().getLength(),
+            failure.ExceptionMessage__c.length()
+        );
+        Assert.areEqual(1, accountCount('AFTER'), 'A long message must not stop the chain.');
+    }
+
+    @IsTest
+    private static void shouldCutARetryHistoryThatIsTooLongForItsField() {
+        QueueableJobSettings.jobSettingByName = resultsEnabledForAll();
+        Integer historyLength = AsyncResult__c.RetryHistory__c.getDescribe().getLength();
+        String messageThatFitsOnce = 'x'.repeat(historyLength / 2);
+
+        Test.startTest();
+        Async.queueable(longMessageJob(messageThatFitsOnce))
+            .continueOnJobExecuteFail()
+            .retry(1)
+            .chain();
+        Async.queueable(markerJob('AFTER', false)).enqueue();
+        Test.stopTest();
+
+        AsyncResult__c failure = [
+            SELECT RetryHistory__c
+            FROM AsyncResult__c
+            WHERE Status__c = :QueueableManager.STATUS_FAILED
+        ];
+        Assert.areEqual(historyLength, failure.RetryHistory__c.length());
+        Assert.areEqual(1, accountCount('AFTER'), 'A long history must not stop the chain.');
+    }
+
+    @IsTest
+    private static void shouldMoveTheWaitingRowToTheNextAttemptWhenItsHistoryIsTooLong() {
+        RequeueableJob job = trackedJob();
+        AsyncResultWriter writer = new AsyncResultWriter();
+        writer.createEnqueuedPlaceholders(new List<QueueableJob>{ job }, null);
+        job.retryHistory = tooLongFor(AsyncResult__c.RetryHistory__c);
+
+        writer.updatePlaceholderForRetry(job, 1, 0);
+
+        Assert.areEqual(1, [SELECT RetryAttempts__c FROM AsyncResult__c].RetryAttempts__c);
+    }
+
+    @IsTest
+    private static void shouldCutAFrameworkFailureThatIsTooLongForItsField() {
+        new AsyncResultWriter()
+            .recordFrameworkFailure('chain', null, new DmlException('x'.repeat(40000)));
+
+        Assert.areEqual(
+            AsyncResult__c.ExceptionMessage__c.getDescribe().getLength(),
+            [SELECT ExceptionMessage__c FROM AsyncResult__c].ExceptionMessage__c.length()
         );
     }
 
@@ -3994,6 +4472,78 @@ private class AsyncTest implements Database.Batchable<SObject> {
         Assert.isTrue(
             result.RetryHistory__c.contains('onFinalFailure() override threw'),
             'A throwing hook is recorded instead of being swallowed silently.'
+        );
+    }
+
+    @IsTest
+    private static void shouldStopTheChainFromAFailureHook() {
+        QueueableChain chain = chainRunning(new ChainStoppingHookJob());
+        MarkerJob waiting = markerJob('WAITING', false);
+        chain.addJob(waiting);
+
+        failFirstJobWithAFinalizerInItsOwnTransaction(chain);
+
+        Assert.areEqual(
+            QueueableManager.STATUS_SKIPPED_CHAIN_STOPPED,
+            waiting.skipStatus,
+            'The statics of a finalizer start empty, and the hook still reaches its chain.'
+        );
+    }
+
+    @IsTest
+    private static void shouldSkipAJobFromAFailureHook() {
+        JobSkippingHookJob failing = new JobSkippingHookJob();
+        QueueableChain chain = chainRunning(failing);
+        MarkerJob waiting = markerJob('WAITING', false);
+        chain.addJob(waiting);
+        failing.customJobIdToSkip = waiting.customJobId;
+
+        failFirstJobWithAFinalizerInItsOwnTransaction(chain);
+
+        Assert.areEqual(
+            QueueableManager.STATUS_SKIPPED_EXPLICIT,
+            waiting.skipStatus,
+            'Async.skipJob() in the hook finds the job in its chain.'
+        );
+    }
+
+    @IsTest
+    private static void shouldLinkRecordsFromAFailureHook() {
+        QueueableChain chain = chainRunning(new RecordLinkingHookJob());
+
+        failFirstJobWithAFinalizerInItsOwnTransaction(chain);
+
+        Assert.areEqual(
+            2,
+            [SELECT COUNT() FROM AsyncResultLink__c WHERE AsyncResult__r.Status__c = 'FAILED'],
+            'A record and an external record, both linked to the job that failed.'
+        );
+    }
+
+    @IsTest
+    private static void shouldPlaceAJobNextInChainFromAFailureHook() {
+        QueueableChain chain = chainRunning(new JobPlacingHookJob());
+        MarkerJob waiting = markerJob('WAITING', false);
+        chain.addJob(waiting);
+
+        failFirstJobWithAFinalizerInItsOwnTransaction(chain);
+
+        Assert.areEqual(3, chain.jobs.size(), 'The hook placed its job.');
+        Assert.areEqual(3, waiting.chainSequence, 'It runs before the job that was waiting.');
+    }
+
+    @IsTest
+    private static void shouldChainTheJobAFailureHookStarts() {
+        QueueableChain chain = chainRunning(new JobStartingHookJob());
+        chain.addJob(markerJob('WAITING', false));
+
+        failFirstJobWithAFinalizerInItsOwnTransaction(chain);
+
+        Assert.areEqual(3, chain.jobs.size(), 'The job of the hook waits in the chain.');
+        Assert.areEqual(
+            2,
+            Limits.getQueueableJobs(),
+            'One enqueue started the chain. A finalizer has one more, and the next job needs it.'
         );
     }
 
@@ -5249,6 +5799,7 @@ private class AsyncTest implements Database.Batchable<SObject> {
         ChunkSource source = ChunkSource.query('SELECT Id FROM Account');
 
         Assert.areEqual(4, source.getNumRecords());
+        Assert.areEqual(3, source.fetch(1, 3).size());
     }
 
     @IsTest
@@ -7090,13 +7641,26 @@ private class AsyncTest implements Database.Batchable<SObject> {
     }
 
     @IsTest
-    private static void shouldNotThrowWhenAFrameworkFailureCannotBeRecordedEither() {
+    private static void shouldRecordWhyAFrameworkFailureWasRefused() {
         new AsyncResultWriter()
             .recordFrameworkFailure(
                 tooLongForChainId(),
                 null,
                 new DmlException('Original failure')
             );
+        Test.getEventBus().deliver();
+
+        AsyncResult__c refusal = [SELECT ClassName__c, ExceptionMessage__c FROM AsyncResult__c];
+        Assert.areEqual(AsyncLibEventSubscriber.class.getName(), refusal.ClassName__c);
+        Assert.isTrue(
+            refusal.ExceptionMessage__c.startsWith(AsyncResultWriter.EVENT_FRAMEWORK_FAILED),
+            refusal.ExceptionMessage__c
+        );
+    }
+
+    @IsTest
+    private static void shouldNotThrowWhenAnEventFailureCannotBeRecordedEither() {
+        AsyncResultWriter.recordEventFailure('x'.repeat(256), 'Failure', 'Original failure');
 
         Assert.areEqual(0, [SELECT COUNT() FROM AsyncResult__c]);
     }
@@ -7199,8 +7763,25 @@ private class AsyncTest implements Database.Batchable<SObject> {
         return writer;
     }
 
+    @SuppressWarnings('PMD.OperationWithLimitsInLoop')
+    private static void useUpAllDmlStatements() {
+        while (Limits.getDmlStatements() < Limits.getLimitDmlStatements()) {
+            Database.setSavepoint();
+        }
+    }
+
+    private static void useUpAllEventPublishes() {
+        while (Limits.getPublishImmediateDML() < Limits.getLimitPublishImmediateDML()) {
+            EventBus.publish(new AsyncLibEvent__e(Type__c = 'FILLER', Payload__c = '[]'));
+        }
+    }
+
     private static String tooLongForChainId() {
-        return 'x'.repeat(AsyncResult__c.ChainId__c.getDescribe().getLength() + 1);
+        return tooLongFor(AsyncResult__c.ChainId__c);
+    }
+
+    private static String tooLongFor(SObjectField field) {
+        return 'x'.repeat(field.getDescribe().getLength() + 1);
     }
 
     private static Boolean hasWarning(QueueableJob job, String warningTemplate) {
@@ -8515,6 +9096,12 @@ private class AsyncTest implements Database.Batchable<SObject> {
         return job;
     }
 
+    private static LongMessageJob longMessageJob(String message) {
+        LongMessageJob job = new LongMessageJob();
+        job.message = message;
+        return job;
+    }
+
     private static Integer accountCount(String name) {
         return [SELECT COUNT() FROM Account WHERE Name = :name];
     }
@@ -8594,6 +9181,52 @@ private class AsyncTest implements Database.Batchable<SObject> {
 
     private static AsyncMock.MockFinalizerContext committed() {
         return new AsyncMock.MockFinalizerContext().setResult(ParentJobResult.SUCCESS);
+    }
+
+    private static QueueableChain chainOfMarkerJobs(Integer size) {
+        QueueableChain chain = new QueueableChain();
+        for (Integer i = 1; i <= size; i++) {
+            chain.addJob(markerJob('JOB-' + i, false));
+        }
+        QueueableManager.get().setChain(chain);
+        return chain;
+    }
+
+    private static QueueableChain chainThatCannotStart() {
+        MarkerJob broken = markerJob('BROKEN', false);
+        broken.delay = 11;
+        QueueableChain chain = new QueueableChain();
+        chain.addJob(broken);
+        return chain;
+    }
+
+    private static void settleRuns(QueueableChain chain, Integer runs, FinalizerContext outcome) {
+        for (Integer i = 0; i < runs; i++) {
+            chain.executeCurrentJob(new AsyncMock.MockQueueableContext());
+            chain.enqueueNextJobIfAnyFromFinalizer(outcome);
+        }
+    }
+
+    private static void failFirstJobWithAFinalizerInItsOwnTransaction(QueueableChain chain) {
+        chain.enqueueNextJobIfAny();
+        chain.executeCurrentJob(new AsyncMock.MockQueueableContext());
+        QueueableManager.get().setChain(new QueueableChain());
+        chain.enqueueNextJobIfAnyFromFinalizer(rolledBack());
+    }
+
+    private static Integer scheduledChainStarts() {
+        return [
+            SELECT COUNT()
+            FROM CronTrigger
+            WHERE CronJobDetail.Name LIKE 'QueueableChainSchedulable%'
+        ];
+    }
+
+    @SuppressWarnings('PMD.OperationWithLimitsInLoop')
+    private static void useUpAllQueueableJobs() {
+        while (Limits.getQueueableJobs() < Limits.getLimitQueueableJobs()) {
+            System.enqueueJob(new IdleQueueable());
+        }
     }
 
     private static String processedCountSeenBy(String tag) {
@@ -9000,6 +9633,28 @@ private class AsyncTest implements Database.Batchable<SObject> {
         }
     }
 
+    private class LongMessageJob extends QueueableJob implements Async.Retryable {
+        public String message;
+
+        public override void work() {
+            throw new CustomException(message);
+        }
+
+        public void resetBeforeRetry(Integer attempt) {
+        }
+    }
+
+    private class UnsavableResultJob extends QueueableJob {
+        public override void work() {
+            Async.queueable(markerJob('URGENT', false)).priority(1).chain();
+            throw new CustomException(AsyncTest.CUSTOM_ERROR_MESSAGE);
+        }
+
+        public override void onFinalFailure(Async.FailureContext failureCtx) {
+            failure.type = tooLongFor(AsyncResult__c.ExceptionType__c);
+        }
+    }
+
     private class ExplodingHookJob extends QueueableJob {
         public override void work() {
             throw new CustomException(AsyncTest.CUSTOM_ERROR_MESSAGE);
@@ -9007,6 +9662,91 @@ private class AsyncTest implements Database.Batchable<SObject> {
 
         public override void onFinalFailure(Async.FailureContext failureCtx) {
             throw new CustomException('hook exploded');
+        }
+    }
+
+    private class ChainStoppingHookJob extends QueueableJob {
+        public override void work() {
+        }
+
+        public override void onFinalFailure(Async.FailureContext failureCtx) {
+            Async.stopChain();
+        }
+    }
+
+    private class JobSkippingHookJob extends QueueableJob {
+        public String customJobIdToSkip;
+
+        public override void work() {
+        }
+
+        public override void onFinalFailure(Async.FailureContext failureCtx) {
+            Async.skipJob(customJobIdToSkip);
+        }
+    }
+
+    private class RecordLinkingHookJob extends QueueableJob {
+        public override void work() {
+        }
+
+        public override void onFinalFailure(Async.FailureContext failureCtx) {
+            Async.linkRecord(fakeAccountId(1));
+            Async.linkExternalRecord('NetSuite', 'Customer', '4711');
+        }
+    }
+
+    private class JobStartingHookJob extends QueueableJob {
+        public override void work() {
+        }
+
+        public override void onFinalFailure(Async.FailureContext failureCtx) {
+            Async.queueable(markerJob('STARTED-BY-HOOK', false)).enqueue();
+        }
+    }
+
+    private class JobPlacingHookJob extends QueueableJob {
+        public override void work() {
+        }
+
+        public override void onFinalFailure(Async.FailureContext failureCtx) {
+            Async.queueable(markerJob('PLACED-BY-HOOK', false)).nextInChain().enqueue();
+        }
+    }
+
+    private class HistoryReadingResetJob extends QueueableJob implements Async.Retryable {
+        public String historySeenByReset;
+
+        public override void work() {
+            throw new CustomException(AsyncTest.CUSTOM_ERROR_MESSAGE);
+        }
+
+        public void resetBeforeRetry(Integer attempt) {
+            historySeenByReset = retryHistory;
+        }
+    }
+
+    private class FailingRetryResetJob extends QueueableJob implements Async.Retryable {
+        public override void work() {
+            throw new CustomException(AsyncTest.CUSTOM_ERROR_MESSAGE);
+        }
+
+        public void resetBeforeRetry(Integer attempt) {
+            throw new CustomException('reset failed');
+        }
+    }
+
+    private class IdleQueueable implements Queueable {
+        public void execute(QueueableContext ctx) {
+        }
+    }
+
+    private class FailingChunkResetJob extends ChunkJob implements Async.ChunkResettable {
+        public void resetBeforeNextChunk(Integer pageNumber) {
+            throw new CustomException(AsyncTest.CUSTOM_ERROR_MESSAGE);
+        }
+
+        public override void work(List<SObject> chunk) {
+            Assert.areEqual(1, chunk.size());
         }
     }
 

@@ -4,15 +4,16 @@
  *
  * v3.2.0
  *
- * The entry point for code that cannot compile against Async Lib: Apex Fluently, other packages,
- * tooling. Code in the org calls Async directly. Global in source too, because a managed package
- * cannot see a public class of a source deployment. Rules for adding an action:
- * dev/docs/api-evolution.md#asynccallable
+ * Global in source too: a managed package cannot see a public class of a source deployment.
  **/
 global inherited sharing class AsyncCallable implements Callable {
     private static final String ASYNC_LIB_VERSION = '3.2.0';
 
+    private static final String CHAIN_START = 'CHAIN_START';
+
     private static final Map<String, Action> ACTIONS = new Map<String, Action>{
+        'cleanup' => new Cleanup(),
+        'cleanupPreview' => new CleanupPreview(),
         'describe' => new Describe(),
         'requeue' => new Requeue()
     };
@@ -89,7 +90,14 @@ global inherited sharing class AsyncCallable implements Callable {
         public Map<String, String> objects = new Map<String, String>{
             'AsyncResult__c' => String.valueOf(AsyncResult__c.SObjectType),
             'AsyncResultLink__c' => String.valueOf(AsyncResultLink__c.SObjectType),
+            'AsyncSchedule__c' => String.valueOf(AsyncSchedule__c.SObjectType),
             'QueueableJobSetting__mdt' => String.valueOf(QueueableJobSetting__mdt.SObjectType)
+        };
+        public Map<String, String> schedulerClasses = new Map<String, String>{
+            QueueableSchedulable.class.getName() => Async.AsyncType.QUEUEABLE.name(),
+            ChunkSchedulable.class.getName() => AsyncScheduleRegistry.JOB_TYPE_CHUNK,
+            BatchableSchedulable.class.getName() => Async.AsyncType.BATCHABLE.name(),
+            QueueableChainSchedulable.class.getName() => CHAIN_START
         };
     }
 
@@ -119,6 +127,66 @@ global inherited sharing class AsyncCallable implements Callable {
             droppedDependencyByResultId = summary.droppedDependencyByResultId;
             List<QueueableJob> replayed = summary.enqueueResult?.queueableChainState?.jobs;
             chainId = replayed == null || replayed.isEmpty() ? null : replayed[0].chainId;
+        }
+    }
+
+    private class CleanupPreview implements Action {
+        public Object run(Arguments args) {
+            CleanupRequest request = (CleanupRequest) args.readAs(CleanupRequest.class);
+            return new CleanupPreviewResponse(request.toBatch().preview());
+        }
+    }
+
+    private class Cleanup implements Action {
+        public Object run(Arguments args) {
+            CleanupRequest request = (CleanupRequest) args.readAs(CleanupRequest.class);
+            BatchableBuilder cleanup = Async.batchable(request.toBatch());
+            if (request.scopeSize != null) {
+                cleanup.scopeSize(request.scopeSize);
+            }
+            return new CleanupResponse(cleanup.execute());
+        }
+    }
+
+    public class CleanupRequest {
+        public Integer failedOlderThanDays;
+        public Integer othersOlderThanDays;
+        public Integer scopeSize;
+
+        private AsyncResultCleanupBatch toBatch() {
+            if (failedOlderThanDays == null && othersOlderThanDays == null) {
+                throw new IllegalArgumentException(
+                    AsyncResultCleanupBatch.ERROR_MESSAGE_NO_RETENTION_CONFIGURED
+                );
+            }
+            AsyncResultCleanupBatch batch = new AsyncResultCleanupBatch();
+            if (failedOlderThanDays != null) {
+                batch.failedOlderThanDays(failedOlderThanDays);
+            }
+            if (othersOlderThanDays != null) {
+                batch.othersOlderThanDays(othersOlderThanDays);
+            }
+            return batch;
+        }
+    }
+
+    public class CleanupPreviewResponse {
+        public Integer failed;
+        public Integer others;
+        public Integer orphanSchedules;
+
+        private CleanupPreviewResponse(AsyncResultCleanupBatch.Preview preview) {
+            failed = preview.failed;
+            others = preview.others;
+            orphanSchedules = preview.orphanSchedules;
+        }
+    }
+
+    public class CleanupResponse {
+        public Id batchJobId;
+
+        private CleanupResponse(Async.Result started) {
+            batchJobId = started.salesforceJobId;
         }
     }
 }

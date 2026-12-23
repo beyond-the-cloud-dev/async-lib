@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>CronTriggerId__c</fullName>
+    <caseSensitive>false</caseSensitive>
+    <description>Id of the CronTrigger that System.schedule or System.scheduleBatch returned. Join on it for the name, the cron expression and the fire times.</description>
+    <externalId>true</externalId>
+    <label>Cron Trigger Id</label>
+    <length>18</length>
+    <required>true</required>
+    <trackTrending>false</trackTrending>
+    <type>Text</type>
+    <unique>true</unique>
+</CustomField>

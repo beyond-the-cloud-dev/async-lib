@@ -4,7 +4,7 @@
  *
  * v3.2.0
  **/
-public inherited sharing class InMemoryChunkSource extends ChunkSource {
+public inherited sharing virtual class InMemoryChunkSource extends ChunkSource {
     private List<SObject> records;
 
     public InMemoryChunkSource(List<SObject> records) {
@@ -22,5 +22,9 @@ public inherited sharing class InMemoryChunkSource extends ChunkSource {
             page.add(records[i]);
         }
         return page;
+    }
+
+    public virtual override ChunkSource sourceForSchedule() {
+        throw new IllegalArgumentException(QueueableManager.ERROR_MESSAGE_SCHEDULE_WITH_RECORDS);
     }
 }

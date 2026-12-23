@@ -773,6 +773,42 @@ Async.chunk(new AccountRecalcJob(), ChunkSource.of(records))
 	.enqueue();
 ```
 
+#### asSchedulable
+
+Runs the chunk on a schedule. See [Schedulable API](/api/schedulable) for the options.
+
+**Signature**
+
+```apex
+SchedulableBuilder asSchedulable();
+```
+
+**Example**
+
+```apex
+Async.chunk(new AccountRecalcJob(), ChunkSource.query('SELECT Id FROM Account WHERE LastModifiedDate = YESTERDAY'))
+	.chunkSize(200)
+	.asSchedulable()
+	.name('Nightly recalc')
+	.cronExpression(new CronBuilder().everyDay(2, 0))
+	.schedule();
+```
+
+- **The query runs again on every run**, so each run sees the records of that night. In system mode it
+  sees all of them, whoever scheduled the job.
+- **Bind values stay as they were when you scheduled it.** For "today" use a date literal such as
+  `YESTERDAY` or `LAST_N_DAYS:7`, not `Date.today()` in a bind.
+- **`ChunkSource.ofIds(...)` runs the same Ids every time.** Use it for a set you chose. Read the
+  fields inside `work()`, and expect Ids of records that were deleted since you scheduled it.
+- **`ChunkSource.of(...)` and `cursor(...)` are refused.** `of` would hand every run the field values
+  of the day you scheduled it. A cursor cannot be opened again and expires 2 days after it was
+  opened. `schedule()` throws and says what to use instead.
+- **Your own `ChunkSource`** is stored with the schedule. Load the records in `getNumRecords()` or
+  `fetch(...)`, not in the constructor.
+- **The job starts every run in the state it had when you scheduled it.**
+- **Part of a chain?** Schedule a queueable that builds the chain, see
+  [One schedule, one job](/api/schedulable#one-schedule-one-job).
+
 #### chunk next run
 
 Chains a second run after the current one and returns its `ChunkBuilder`, so

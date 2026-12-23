@@ -13,6 +13,7 @@
     'PMD.CognitiveComplexity,PMD.CyclomaticComplexity,PMD.StdCyclomaticComplexity,PMD.NcssTypeCount,PMD.TooManyFields'
 )
 public inherited sharing class QueueableChain {
+    private static final Integer MAX_FAILED_RUNS_SINCE_FRESH_START = 5;
     @TestVisible
     private List<QueueableJob> jobs = new List<QueueableJob>();
     @TestVisible
@@ -30,6 +31,7 @@ public inherited sharing class QueueableChain {
     private String chainId;
     private String chainName;
     private Integer nextInChainSlot;
+    private Integer failedRunsSinceFreshStart;
 
     public void execute(QueueableContext ctx) {
         QueueableManager.get().setChain(this);
@@ -80,6 +82,8 @@ public inherited sharing class QueueableChain {
     }
 
     public void enqueueNextJobIfAnyFromFinalizer(FinalizerContext ctx) {
+        letHooksReachThisChain();
+        countRunIfFailed(ctx);
         QueueableJob previousJob = currentJob;
         reconcileOutcomeFromFinalizer(previousJob, ctx);
 
@@ -107,8 +111,28 @@ public inherited sharing class QueueableChain {
         enqueueNextJobIfAny();
     }
 
-    public void recordFrameworkFailure(Exception frameworkFailure) {
-        resultWriter.recordFrameworkFailure(chainId, currentJob, frameworkFailure);
+    public Boolean recordFrameworkFailure(Exception frameworkFailure) {
+        return resultWriter.recordFrameworkFailure(
+            chainId,
+            jobTheChainStoppedAt(),
+            frameworkFailure
+        );
+    }
+
+    private QueueableJob jobTheChainStoppedAt() {
+        Boolean isResultOfLastJobMissing = currentJob?.resultCreated == false;
+        return isResultOfLastJobMissing ? currentJob : getNextJobToProcess();
+    }
+
+    private void letHooksReachThisChain() {
+        QueueableManager.get().setChain(this);
+    }
+
+    private void countRunIfFailed(FinalizerContext ctx) {
+        Boolean hasRunFailed = ctx?.getResult() == ParentJobResult.UNHANDLED_EXCEPTION;
+        if (hasRunFailed) {
+            failedRunsSinceFreshStart = (failedRunsSinceFreshStart ?? 0) + 1;
+        }
     }
 
     private void maybeAdvanceChunkRun(QueueableJob previousJob) {
@@ -225,16 +249,9 @@ public inherited sharing class QueueableChain {
         Integer nextAttempt = previousJob.retryAttempt + 1;
         Integer delayMinutes = previousJob.backoff?.delayMinutes(nextAttempt);
 
-        // Clone before mutating previousJob: a clone that throws must leave it settleable. Safe
-        // to move because every field the mutations touch is overwritten on the clone below.
         QueueableJob retryJob = QueueableManager.retryJobFrom(previousJob);
-
-        previousJob.recordRetryHistory(nextAttempt, delayMinutes);
-        resultWriter.updatePlaceholderForRetry(previousJob, nextAttempt, delayMinutes);
-        previousJob.isProcessed = true;
-        // Only the final attempt produces a result row; suppress this superseded one.
-        previousJob.resultCreated = true;
-
+        retryJob.failure = previousJob.failure;
+        retryJob.recordRetryHistory(nextAttempt, delayMinutes);
         retryJob.retryAttempt = nextAttempt;
         retryJob.delay = delayMinutes;
         retryJob.asyncOptions = delayMinutes != null ? null : retryJob.asyncOptions;
@@ -244,13 +261,18 @@ public inherited sharing class QueueableChain {
         retryJob.failure = null;
         retryJob.retryDecision = false;
         retryJob.finalizerCtx = null;
-        retryJob.retryHistory = previousJob.retryHistory;
         retryJob.requeuePayload = previousJob.requeuePayload;
         retryJob.requeueStatus = previousJob.requeueStatus;
         retryJob.requeuePayloadSize = previousJob.requeuePayloadSize;
         retryJob.requeuedFromResultId = previousJob.requeuedFromResultId;
-        AsyncRequeue.releasePayload(previousJob);
         QueueableManager.runRetryReset(retryJob, nextAttempt);
+
+        previousJob.retryHistory = retryJob.retryHistory;
+        resultWriter.updatePlaceholderForRetry(previousJob, nextAttempt, delayMinutes);
+        previousJob.isProcessed = true;
+        // Only the final attempt produces a result row; suppress this superseded one.
+        previousJob.resultCreated = true;
+        AsyncRequeue.releasePayload(previousJob);
 
         revertChainChangesBeforeRetry();
         jobs.add(0, retryJob);
@@ -361,20 +383,38 @@ public inherited sharing class QueueableChain {
 
         QueueableJob nextJob = getNextJobToProcess();
         resultWriter.createEnqueuedPlaceholders(jobs, currentJob);
+        if (mustStartFromASchedule()) {
+            startNextJobFromASchedule();
+            return;
+        }
         try {
             isChainedContext = true;
             nextJob.enqueue(this);
         } catch (Exception ex) {
             if (!nextJob.continueOnJobEnqueueFail) {
-                resultWriter.deletePlaceholdersOfUnprocessedJobs(jobs, nextJob);
+                if (!hasStarted()) {
+                    resultWriter.deletePlaceholdersOfUnprocessedJobs(jobs, nextJob);
+                }
                 throw ex;
             }
             isChainedContext = false;
+            nextJob.recordFailure(ex);
             nextJob.isProcessed = true;
             enqueueNextJobIfAny();
             return;
         }
         resultWriter.stampSalesforceJobId(nextJob);
+    }
+
+    private Boolean mustStartFromASchedule() {
+        Boolean hasNoEnqueueLeft = Limits.getQueueableJobs() >= Limits.getLimitQueueableJobs();
+        Boolean hasFailedTooOften = failedRunsSinceFreshStart > MAX_FAILED_RUNS_SINCE_FRESH_START;
+        return hasNoEnqueueLeft || hasFailedTooOften;
+    }
+
+    private void startNextJobFromASchedule() {
+        failedRunsSinceFreshStart = 0;
+        executeOrReplaceInitialQueueableChainSchedulableJob();
     }
 
     public void stop() {
@@ -473,6 +513,10 @@ public inherited sharing class QueueableChain {
             }
         }
         return customJobId;
+    }
+
+    private Boolean hasStarted() {
+        return currentJob != null;
     }
 
     public Boolean hasNextJob() {

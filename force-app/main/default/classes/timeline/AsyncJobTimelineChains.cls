@@ -4,8 +4,7 @@
  *
  * v3.2.0
  *
- * Without sharing on purpose: results belong to whoever ran the job, and
- * AsyncJobTimelineController checks the user can read the record before anything is read here.
+ * Without sharing: AsyncJobTimelineController checks access to the record before it calls this.
  **/
 public without sharing class AsyncJobTimelineChains {
     private static final Integer LINK_SCAN_LIMIT = 2000;

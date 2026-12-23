@@ -19,7 +19,11 @@ public inherited sharing class QueueableChainSchedulable implements Schedulable 
     }
 
     public void execute(SchedulableContext ctx) {
-        chain.enqueueNextJobIfAny();
+        try {
+            chain.enqueueNextJobIfAny();
+        } catch (Exception frameworkFailure) {
+            QueueableChainFinalizer.recordOrRethrow(chain, frameworkFailure);
+        }
         System.abortJob(ctx.getTriggerId());
     }
 

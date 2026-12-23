@@ -27,12 +27,18 @@ trap cleanup EXIT
 echo "Adding global modifiers to API surface classes..."
 globalize_api_surface
 
+COVERAGE_FLAGS=(--code-coverage)
+if [ "${ASYNC_LIB_SKIP_COVERAGE:-false}" = true ]; then
+    echo "Skipping code coverage: this version cannot be promoted."
+    COVERAGE_FLAGS=()
+fi
+
 echo "Creating unlocked package version..."
 sf package version create \
     --package "Async Lib" \
     --definition-file ./config/project-scratch-def.json \
     --installation-key-bypass \
-    --code-coverage \
+    "${COVERAGE_FLAGS[@]}" \
     --wait 50 \
     --json \
     "$@"

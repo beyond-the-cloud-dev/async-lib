@@ -184,6 +184,8 @@ Async.schedulable(new MySchedulableJob())
 
 If set, the job will not be scheduled if it is already scheduled with the same name. This prevents throwing the `System.AsyncException`.
 
+With several cron expressions each job is named `name/minute`. If any of them is already scheduled, none is scheduled, so the call never mixes an old set of jobs with a new one. To change the expressions, abort the old jobs first.
+
 **Signature**
 
 ```apex
@@ -487,3 +489,153 @@ List<Async.Result> results = Async.schedulable(new MySchedulableJob())
 ```
 
 Returns a list with one result per cron expression. Each `result.salesforceJobId` contains the Salesforce Job Id.
+
+## One schedule, one job
+
+A schedule runs one job: a queueable, a [chunk run](/api/chunk#asschedulable), a batch or your own
+`Schedulable`. To run a chain every night, schedule a queueable that builds it:
+
+```apex
+public class NightlySync extends QueueableJob {
+  public override void work() {
+    Async.queueable(new PrepareJob())
+      .chunk(new AccountRecalcJob(), ChunkSource.query('SELECT Id FROM Account'))
+      .chain(new NotifyJob())
+      .chain();
+  }
+}
+
+Async.queueable(new NightlySync())
+  .asSchedulable()
+  .name('Nightly sync')
+  .cronExpression(new CronBuilder().everyDay(2, 0))
+  .schedule();
+```
+
+The chain is built from your current code on every run, and it can leave out a step when there is
+nothing to do.
+
+`schedule()` throws an `IllegalArgumentException` when the job could never run the way you wrote it:
+
+| What you scheduled | Instead |
+| ------------------ | ------- |
+| a builder with more than one job, or one with `dependsOn(...)` | the pattern above |
+| `Async.queueable()` without a job | pass a job |
+| a `ChunkJob` through `Async.queueable(job)` | `Async.chunk(job, source).asSchedulable()` |
+| a chunk run over `ChunkSource.of(...)` | `ChunkSource.ofIds(...)` for a set you chose, `ChunkSource.query(...)` for the records of each run |
+| a chunk run over `ChunkSource.cursor(...)` | the same SOQL in `ChunkSource.query(...)` |
+| `retry(n)` or a chunk job that does not say how its state resets | see [Job State Between Runs](/explanations/job-state-between-runs) |
+
+Only the jobs of that builder count. Jobs chained elsewhere in the same transaction are not affected.
+
+## `AsyncSchedule__c`
+
+Salesforce knows the name, the cron expression and the next run of a scheduled job, but not what
+is inside it: every queueable scheduled through Async Lib shows up as `QueueableSchedulable`.
+With [`TrackSchedules__c`](#turning-it-on) on, Async Lib keeps the missing part, one row per
+scheduled job, written a moment after `schedule()`.
+
+| Field | Holds |
+| ----- | ----- |
+| `CronTriggerId__c` | the id `schedule()` returned in `salesforceJobId`; unique, join on it |
+| `JobType__c` | `QUEUEABLE`, `CHUNK`, `BATCHABLE` or `SCHEDULABLE`; later versions may add values |
+| `ClassName__c` | the class that runs, with its namespace; do not count on it being filled for types added later |
+| `ScopeSize__c` | `BATCHABLE`: records per `execute()`; `CHUNK`: records per page; empty for the other types |
+| `LastRunId__c` | the latest run: the `AsyncApexJob` id for `BATCHABLE`, the `ChainId__c` of the `AsyncResult__c` records for `QUEUEABLE` and `CHUNK`; empty before the first run, for `SCHEDULABLE` and for `minutesFromNow()` |
+
+Who scheduled the job and when is on `CronTrigger`, in `CreatedById` and `CreatedDate`. Read access to
+the rows comes with the `AsyncResultAccess` permission set.
+
+What a run leaves behind carries the same id: `AsyncResult__c.CronTriggerId__c` is set on the row
+of the queueable the schedule started, on every page of a chunk run, and on the failures of the
+batch it started.
+
+```apex
+AsyncSchedule__c schedule = [
+    SELECT CronTriggerId__c, JobType__c, ClassName__c, LastRunId__c
+    FROM AsyncSchedule__c
+    WHERE ClassName__c = 'NightlyJob'
+];
+CronTrigger timing = [
+    SELECT CronJobDetail.Name, CronExpression, State, NextFireTime
+    FROM CronTrigger
+    WHERE Id = :schedule.CronTriggerId__c
+];
+```
+
+`LastRunId__c` finds the latest run. For a queueable that includes every job it added to the chain,
+for a chunk run every page:
+
+```apex
+List<AsyncResult__c> lastRun = [
+    SELECT ClassName__c, Status__c, ChunkPage__c, ChunkPages__c
+    FROM AsyncResult__c
+    WHERE ChainId__c = :schedule.LastRunId__c
+];
+```
+
+### Turning it on
+
+No rows are written until you turn it on: set `TrackSchedules__c` to `Yes` on the `All` record of
+`QueueableJobSetting__mdt`, under **Setup → Custom Metadata Types → Queueable Job Setting → Manage
+Records**. To choose for one class, set it on the record named after that class.
+
+| `All` record | Record of the class | Rows |
+| ------------ | ------------------- | ---- |
+| empty or `No` | none, or empty | not written |
+| empty or `No` | `Yes` | written |
+| `Yes` | none, or empty | written |
+| `Yes` | `No` | not written |
+
+**Jobs that are already scheduled get no row right away.** A queueable, a chunk run and a batch get
+one on their next run, your own `Schedulable` class when it is scheduled again.
+
+When off, `schedule()` writes nothing and runs none of the queries below. The failures of a
+scheduled batch then carry no `CronTriggerId__c`, because the row is what connects them. Queueable
+results still do. Rows that are already there stay until their job is unscheduled.
+
+### What the rows cost
+
+| When | SOQL | DML |
+| ---- | ---- | --- |
+| `schedule()`, however many crons | 0 | 0, it publishes one platform event instead |
+| the trigger that writes the rows, in its own transaction | 2 | 1 upsert, plus 1 delete when there are rows to remove |
+| a scheduled queueable, chunk run or batch starts | 0 | 1, or one platform event when the row cannot be saved there |
+| batch failures arrive, up to 50 at a time | 1 | 0 |
+
+### Good to know
+
+- **The row is written by another transaction, a moment after `schedule()`.** `schedule()`
+  publishes the platform event `AsyncLibEvent__e`, and a trigger writes the row as Automated Process.
+  So a change to a setup object (`User`, `PermissionSetAssignment`, `GroupMember`) works before and
+  after `schedule()` in the same transaction, and the row may not be there yet in that transaction.
+  In a test, call `Test.getEventBus().deliver()`, or read the row after `Test.stopTest()`. The row's
+  `CreatedById` is Automated Process; who scheduled the job is `CronTrigger.CreatedById`.
+- **Each `schedule()` call publishes one event.** It counts towards the org's hourly limit of
+  published platform events (`HourlyPublishedPlatformEvents`, 250,000 in the orgs we checked), which
+  other apps share.
+- **Unscheduling does not delete the row right away.** Salesforce tells nobody when a job is
+  deleted in Setup or aborted. The row goes the next time anything is scheduled through Async Lib,
+  or when [AsyncResult Cleanup](/features/asyncresult-cleanup) runs. A row younger than 15 minutes
+  stays, because the transaction that scheduled its job may not have committed yet. A transaction
+  that rolled back can leave such a row too; it goes the same way. To list what is scheduled now,
+  start from `CronTrigger`, and leave out the states `DELETED` and `COMPLETE`.
+- **`CronTriggerId__c` rows are not a run count.** A queueable writes a row only when results are
+  on, a chunk run writes one per page, and a batch writes one per failed scope and none when all went
+  well. Count runs of queueables and chunks by distinct `ChainId__c`. `CronTrigger.TimesTriggered`
+  counts every run, also the ones that left no row.
+- **`LastRunId__c` without any `AsyncResult__c`** means the run has not finished yet, results are
+  off, or the cleanup removed them.
+- **A chunk run that finds no records leaves no row** and empties `LastRunId__c`.
+  `CronTrigger.PreviousFireTime` still says when it ran.
+- **Some rows carry no `CronTriggerId__c`:** jobs the scheduled job added (find them through its
+  `ChainId__c`), requeues, batches scheduled with `minutesFromNow()`, and failures of a batch run
+  that was still going when the next one started.
+- **Do not read the status of a chunk run from `AsyncApexJob`.** Every page is its own job, and
+  Salesforce shows a failed page as `Completed`, because the run goes on with the next one. The
+  result rows have the real status.
+- **A row that cannot be written never stops the schedule.** When Salesforce refuses the row, the
+  reason is an `AsyncResult__c` row with `Status__c` = `FRAMEWORK_ERROR`. When the org has used up
+  its hourly limit of platform events, `schedule()` leaves no row and no reason. Either way a
+  queueable, a chunk run and a batch write their row on their next run, and need no event for it.
+  Your own `Schedulable` class writes it when it is scheduled again.

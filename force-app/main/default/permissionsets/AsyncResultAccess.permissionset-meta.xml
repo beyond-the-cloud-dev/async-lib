@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <PermissionSet xmlns="http://soap.sforce.com/2006/04/metadata">
     <label>Async Result Access</label>
-    <description>Read on AsyncResult__c, AsyncResultLink__c and all their fields, plus the Async Jobs component. The framework writes in system context and does not need this set. Job Payload is included and holds whatever data the job carried.</description>
+    <description>Read on AsyncResult__c, AsyncResultLink__c, AsyncSchedule__c and all their fields, plus the Async Jobs component. The framework writes in system context and does not need this set. Job Payload is included and holds whatever data the job carried.</description>
     <hasActivationRequired>false</hasActivationRequired>
     <classAccesses>
         <apexClass>AsyncJobTimelineController</apexClass>
@@ -18,6 +18,15 @@
     </objectPermissions>
     <objectPermissions>
         <object>AsyncResultLink__c</object>
+        <allowRead>true</allowRead>
+        <allowCreate>false</allowCreate>
+        <allowEdit>false</allowEdit>
+        <allowDelete>false</allowDelete>
+        <viewAllRecords>true</viewAllRecords>
+        <modifyAllRecords>false</modifyAllRecords>
+    </objectPermissions>
+    <objectPermissions>
+        <object>AsyncSchedule__c</object>
         <allowRead>true</allowRead>
         <allowCreate>false</allowCreate>
         <allowEdit>false</allowEdit>
@@ -217,6 +226,31 @@
     </fieldPermissions>
     <fieldPermissions>
         <field>AsyncResult__c.Status__c</field>
+        <readable>true</readable>
+        <editable>false</editable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <field>AsyncResult__c.CronTriggerId__c</field>
+        <readable>true</readable>
+        <editable>false</editable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <field>AsyncSchedule__c.ScopeSize__c</field>
+        <readable>true</readable>
+        <editable>false</editable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <field>AsyncSchedule__c.ClassName__c</field>
+        <readable>true</readable>
+        <editable>false</editable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <field>AsyncSchedule__c.JobType__c</field>
+        <readable>true</readable>
+        <editable>false</editable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <field>AsyncSchedule__c.LastRunId__c</field>
         <readable>true</readable>
         <editable>false</editable>
     </fieldPermissions>

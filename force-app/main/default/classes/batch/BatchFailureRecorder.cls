@@ -73,6 +73,7 @@ public inherited sharing class BatchFailureRecorder {
                 toInsert.add(failure);
             }
         }
+        stampScheduledRuns(toInsert);
         insert as system toInsert;
         for (AsyncResult__c failure : failures) {
             AsyncEventDispatcher.batchFailed(
@@ -82,6 +83,22 @@ public inherited sharing class BatchFailureRecorder {
                     QueueableJobSetting__mdt.LoggerClass__c
                 )
             );
+        }
+    }
+
+    private static void stampScheduledRuns(List<AsyncResult__c> failures) {
+        if (failures.isEmpty()) {
+            return;
+        }
+        Set<String> batchJobIds = new Set<String>();
+        for (AsyncResult__c failure : failures) {
+            batchJobIds.add(failure.SalesforceJobId__c);
+        }
+        Map<String, String> cronTriggerIdByBatchJobId = AsyncScheduleRegistry.cronTriggerIdByBatchJobId(
+            batchJobIds
+        );
+        for (AsyncResult__c failure : failures) {
+            failure.CronTriggerId__c = cronTriggerIdByBatchJobId.get(failure.SalesforceJobId__c);
         }
     }
 

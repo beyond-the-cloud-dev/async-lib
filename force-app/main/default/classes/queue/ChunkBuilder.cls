@@ -25,7 +25,7 @@ public inherited sharing class ChunkBuilder {
 
     private ChunkJob job;
     private ChunkSource source;
-    private String lastChainedCustomJobId;
+    private Async.Result previousJob;
     private Integer chunkSize = DEFAULT_CHUNK_SIZE;
     private Boolean stopRemainingChunksOnFailure = false;
     private Integer delayBetweenChunks;
@@ -35,7 +35,7 @@ public inherited sharing class ChunkBuilder {
         this(job, source, null);
     }
 
-    public ChunkBuilder(ChunkJob job, ChunkSource source, String lastChainedCustomJobId) {
+    public ChunkBuilder(ChunkJob job, ChunkSource source, Async.Result previousJob) {
         if (job == null) {
             throw new IllegalArgumentException(ERROR_MESSAGE_NULL_JOB);
         }
@@ -47,7 +47,7 @@ public inherited sharing class ChunkBuilder {
         }
         this.job = (ChunkJob) job.clone();
         this.source = source;
-        this.lastChainedCustomJobId = lastChainedCustomJobId;
+        this.previousJob = previousJob;
     }
 
     public ChunkBuilder chunkSize(Integer chunkSize) {
@@ -77,12 +77,12 @@ public inherited sharing class ChunkBuilder {
             throw new IllegalArgumentException(QueueableManager.ERROR_MESSAGE_INVALID_DEPENDENCY);
         }
         if (dependency.previous) {
-            if (lastChainedCustomJobId == null) {
+            if (previousJob?.customJobId == null) {
                 throw new IllegalArgumentException(
                     QueueableManager.ERROR_MESSAGE_DEPENDS_ON_PREVIOUS_WITHOUT_JOB
                 );
             }
-            dependency.resolvedTargetCustomJobId = lastChainedCustomJobId;
+            dependency.resolvedTargetCustomJobId = previousJob.customJobId;
         }
         if (job.dependencies == null) {
             job.dependencies = new List<Async.Dependency>();
@@ -220,15 +220,28 @@ public inherited sharing class ChunkBuilder {
     }
 
     public QueueableBuilder chain(QueueableJob nextJob) {
-        return new QueueableBuilder(nextJob, customJobIdOfRunOrJobBeforeIt(chainRun()));
+        return new QueueableBuilder(nextJob, chainRunOrKeepPreviousJob());
     }
 
     public ChunkBuilder chunk(ChunkJob nextChunkJob, ChunkSource nextSource) {
-        return new ChunkBuilder(
-            nextChunkJob,
-            nextSource,
-            customJobIdOfRunOrJobBeforeIt(chainRun())
-        );
+        return new ChunkBuilder(nextChunkJob, nextSource, chainRunOrKeepPreviousJob());
+    }
+
+    public SchedulableBuilder asSchedulable() {
+        return new SchedulableBuilder(this);
+    }
+
+    public void prepareForSchedule() {
+        QueueableManager.assertRunsOnASchedule(job, previousJob);
+        source = source.sourceForSchedule();
+    }
+
+    public ChunkJob getJob() {
+        return job;
+    }
+
+    public Integer getChunkSize() {
+        return chunkSize;
     }
 
     public Async.Result chain() {
@@ -247,8 +260,8 @@ public inherited sharing class ChunkBuilder {
             : QueueableManager.get().enqueue(alreadyChainedJobs[0]);
     }
 
-    private String customJobIdOfRunOrJobBeforeIt(Async.Result runResult) {
-        return runResult?.customJobId ?? lastChainedCustomJobId;
+    private Async.Result chainRunOrKeepPreviousJob() {
+        return chainRun() ?? previousJob ?? emptyRunResult();
     }
 
     private Async.Result chainRun() {
@@ -257,7 +270,7 @@ public inherited sharing class ChunkBuilder {
         }
         job.getRun()
             .configure(
-                source,
+                source.sourceForPages(),
                 chunkSize,
                 stopRemainingChunksOnFailure,
                 delayBetweenChunks,

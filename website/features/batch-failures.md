@@ -60,6 +60,7 @@ One `AsyncResult__c` row for each failed transaction. Three failed scopes are th
 | `BatchScope__c` | for `EXECUTE`, the ids of the records in the failed scope, comma-separated |
 | `BatchScopeTruncated__c` | true when Salesforce cut that list short |
 | `RequeueStatus__c` | blank while the failure is open, `Requeued` once it ran again |
+| `CronTriggerId__c` | the schedule that started the batch, when it was [scheduled through Async Lib](/api/schedulable#asyncschedule-c) |
 
 Governor limit errors are included. `System.LimitException` cannot be caught in Apex, so this is
 the only place a batch can report one.

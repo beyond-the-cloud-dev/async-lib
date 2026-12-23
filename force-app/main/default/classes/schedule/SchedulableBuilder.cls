@@ -16,6 +16,10 @@ public inherited sharing class SchedulableBuilder {
         this.scheduleJob = new QueueableSchedulable(builder);
     }
 
+    public SchedulableBuilder(ChunkBuilder builder) {
+        this.scheduleJob = new ChunkSchedulable(builder);
+    }
+
     public SchedulableBuilder(BatchableBuilder builder) {
         this.batchableBuilder = builder;
         this.scheduleJob = new BatchableSchedulable(builder);

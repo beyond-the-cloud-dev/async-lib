@@ -238,12 +238,32 @@ describe('c-async-job-timeline', () => {
         load.mockRejectedValue({
             body: {
                 message:
-                    'You cannot read async job results. Ask an admin for the Async Result Access permission set.'
+                    'You cannot see async jobs for this record. Ask an admin for the Async Timeline Viewer permission set and access to the record.'
             }
         });
         const po = await mount();
-        expect(po.byId('error').textContent).toContain('Async Result Access');
+        expect(po.byId('error').textContent).toContain('Async Timeline Viewer');
         expect(po.sequences).toHaveLength(0);
+    });
+
+    it('gives a user without class access the same no-access text as an unreadable record', async () => {
+        load.mockRejectedValue({
+            body: {
+                message:
+                    "You do not have access to the Apex class named 'AsyncJobTimelineController'."
+            }
+        });
+        const po = await mount();
+        expect(po.byId('error').textContent).toBe(
+            'You cannot see async jobs for this record. Ask an admin for the Async Timeline Viewer permission set and access to the record.'
+        );
+        expect(po.sequences).toHaveLength(0);
+    });
+
+    it('shows any other load failure as the server sent it', async () => {
+        load.mockRejectedValue({ body: { message: 'Apex CPU time limit exceeded' } });
+        const po = await mount();
+        expect(po.byId('error').textContent).toBe('Apex CPU time limit exceeded');
     });
 
     it('shows an empty state with the count of older sequences and the list link', async () => {
@@ -581,7 +601,7 @@ describe('c-async-job-timeline', () => {
                 );
                 load.mockResolvedValueOnce(page(chains, { totalChainCount: 80, hasMore: true }));
                 const po = await mount();
-                const lastPageOfBlock = 7;
+                const lastPageOfBlock = 6;
                 for (let i = 0; i < lastPageOfBlock; i++) po.byId('next').click();
                 await flushPromises();
                 const before = ids(po);
@@ -971,19 +991,39 @@ describe('c-async-job-timeline', () => {
         expect(po.byId('refresh')).not.toBeNull();
     });
 
-    it('keeps polling after one failed poll and clears the error on the next success', async () => {
+    it('keeps the loaded list through one failed poll and goes live again on the next success', async () => {
         load.mockResolvedValue(page([runningSequence()]));
         const po = await mount();
         poll.mockRejectedValueOnce(new Error('503'));
         jest.advanceTimersByTime(POLL.running);
         await flushPromises();
-        expect(po.byId('error').textContent).toContain('503');
+        expect(po.byId('error')).toBeNull();
+        expect(po.sequences).toHaveLength(1);
+        expect(po.liveText).toContain('Could not refresh');
         poll.mockResolvedValueOnce({ fingerprint: 'fp-1', apexJobStatusById: {} });
         jest.advanceTimersByTime(POLL.running);
         await flushPromises();
         expect(poll).toHaveBeenCalledTimes(2);
-        expect(po.byId('error')).toBeNull();
         expect(po.liveText).toContain('Live');
+    });
+
+    it('does not re-arm polling when a poll lands after the card is gone', async () => {
+        load.mockResolvedValue(page([runningSequence()]));
+        const po = await mount();
+        let resolvePoll;
+        poll.mockReturnValueOnce(
+            new Promise(resolve => {
+                resolvePoll = resolve;
+            })
+        );
+        jest.advanceTimersByTime(POLL.running);
+        await flushPromises();
+        document.body.removeChild(po.el);
+        resolvePoll({ fingerprint: 'fp-1', apexJobStatusById: {} });
+        await flushPromises();
+        jest.advanceTimersByTime(POLL.running * 3);
+        await flushPromises();
+        expect(poll).toHaveBeenCalledTimes(1);
     });
 
     it('stops live refresh after three failed polls in a row', async () => {
@@ -1068,7 +1108,10 @@ describe('c-async-job-timeline', () => {
         expect(LightningConfirm.open).toHaveBeenCalledWith(
             expect.objectContaining({ message: expect.stringContaining('2 failed steps of Order') })
         );
-        expect(requeue).toHaveBeenCalledWith({ resultIds: ['a1', 'a2'] });
+        expect(requeue).toHaveBeenCalledWith({
+            recordId: '001000000000001AAA',
+            resultIds: ['a1', 'a2']
+        });
         expect(toasts[0].title).toContain('1 step requeued');
         expect(toasts[0].message).toContain('No payload was stored');
         expect(load).toHaveBeenCalledTimes(2);
@@ -1138,5 +1181,71 @@ describe('c-async-job-timeline', () => {
         load.mockResolvedValue(page([sequence('empty-chain', [])]));
         const po = await mount();
         expect(po.sequences).toHaveLength(1);
+    });
+
+    it('shows every chain exactly once when the page size does not divide the prefetch block', async () => {
+        const all = Array.from({ length: 56 }, (_, index) => completedSequence(`c${index}`));
+        load.mockImplementation(({ request }) =>
+            Promise.resolve(
+                page(all.slice(request.chainOffset, request.chainOffset + request.chainLimit), {
+                    totalChainCount: all.length,
+                    hasMore: request.chainOffset + request.chainLimit < all.length
+                })
+            )
+        );
+        const po = await mount({ chainsPerPage: 7 });
+        const seen = [];
+        for (let pageNumber = 0; pageNumber < 8; pageNumber++) {
+            seen.push(...po.sequences.map(card => card.sequence.chainId));
+            po.byId('next').click();
+            // eslint-disable-next-line no-await-in-loop
+            await flushPromises();
+        }
+        expect(seen).toEqual(all.map(chain => chain.chainId));
+    });
+
+    it('does not start the replay grace or reload when the requeue fails', async () => {
+        load.mockResolvedValue(page([failedSequence()]));
+        requeue.mockRejectedValueOnce({ body: { message: 'No access' } });
+        const po = await mount();
+        const toasts = [];
+        po.el.addEventListener('lightning__showtoast', event => toasts.push(event.detail));
+        po.sequences[0].dispatchEvent(
+            new CustomEvent('requeue', { detail: { resultIds: ['a1'], label: 'x' } })
+        );
+        await flushPromises();
+        expect(toasts[0].title).toBe('Requeue failed');
+        expect(load).toHaveBeenCalledTimes(1);
+        jest.advanceTimersByTime(POLL.afterRequeue + POLL.graceAfterRequeue);
+        await flushPromises();
+        expect(poll).not.toHaveBeenCalled();
+    });
+
+    describe('for a user who cannot open result records', () => {
+        beforeEach(() => {
+            load.mockResolvedValue(page([failedSequence()], { canOpenResults: false }));
+        });
+
+        it('offers no link to the result list', async () => {
+            const po = await mount();
+            expect(po.byId('view-all')).toBeNull();
+            expect(po.byId('view-all-compact')).toBeNull();
+        });
+
+        it('tells the sequences they cannot open results', async () => {
+            const po = await mount();
+            expect(po.sequences[0].canOpenResults).toBe(false);
+        });
+
+        it('does not navigate to a replay that is not loaded', async () => {
+            const po = await mount();
+            po.sequences[0].dispatchEvent(
+                new CustomEvent('openreplay', {
+                    detail: { resultId: 'a0X000000000003AAA', chainId: 'chain-elsewhere' }
+                })
+            );
+            await flushPromises();
+            expect(mockNavigate).not.toHaveBeenCalled();
+        });
     });
 });

@@ -5,6 +5,8 @@
  * v3.2.0
  **/
 public inherited sharing class QueueableChainFinalizer implements Finalizer {
+    @TestVisible
+    private static Boolean rethrowsInTests = Test.isRunningTest();
     private QueueableChain chain;
 
     public QueueableChainFinalizer(QueueableChain chain) {
@@ -14,13 +16,18 @@ public inherited sharing class QueueableChainFinalizer implements Finalizer {
         this.chain = chain;
     }
 
-    // Nothing surfaces a finalizer exception: the parent AsyncApexJob still reads Completed, so a
-    // framework fault here would stop the chain with no trace anywhere.
+    // Throwing rolls back what the finalizer saved, and the AsyncApexJob still reads Completed.
     public void execute(FinalizerContext ctx) {
         try {
             chain.enqueueNextJobIfAnyFromFinalizer(ctx);
         } catch (Exception frameworkFailure) {
-            chain.recordFrameworkFailure(frameworkFailure);
+            recordOrRethrow(chain, frameworkFailure);
+        }
+    }
+
+    public static void recordOrRethrow(QueueableChain chain, Exception frameworkFailure) {
+        Boolean isRecorded = chain.recordFrameworkFailure(frameworkFailure);
+        if (rethrowsInTests || !isRecorded) {
             throw frameworkFailure;
         }
     }

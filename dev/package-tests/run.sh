@@ -1,8 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 
-# The CLI's update banner goes to stderr; `2>&1` captures on --json calls feed
-# it to jq, which then fails to parse. Suppress it.
+# sf --json writes results and errors to stdout. Only stdout may feed jq:
+# stderr carries the update banner and Node warnings, which break the parse.
+# `|| true` on those calls lets a failure reach its message instead of set -e.
 export SF_SKIP_NEW_VERSION_CHECK=true
 
 # SF_TARGET_ORG in the environment outranks `sf config set target-org` and
@@ -44,7 +45,7 @@ deploy_helpers() {
     local result
     result=$(sf project deploy start \
         --source-dir "$SCRIPT_DIR/consumer-app/force-app" \
-        --json 2>&1)
+        --json) || true
 
     local status
     status=$(echo "$result" | jq -r '.result.status // "Unknown"')
@@ -63,7 +64,7 @@ deploy_helpers() {
 cleanup_jobs() {
     echo -e "${BLUE}=== Cleaning up scheduled jobs ===${NC}"
     local result
-    result=$(sf apex run --file /dev/stdin --json 2>&1 <<'APEX'
+    result=$(sf apex run --file /dev/stdin --json <<'APEX'
 Integer aborted = 0;
 for (CronTrigger ct : [
     SELECT Id, CronJobDetail.Name FROM CronTrigger
@@ -75,7 +76,7 @@ for (CronTrigger ct : [
 }
 System.debug('Aborted ' + aborted + ' scheduled jobs');
 APEX
-    )
+    ) || true
 
     local success
     success=$(echo "$result" | jq -r '.result.success')
@@ -94,7 +95,7 @@ run_script() {
     echo -e "${BLUE}--- $name ---${NC}"
 
     local result
-    result=$(sf apex run --file "$script" --json 2>&1)
+    result=$(sf apex run --file "$script" --json) || true
 
     local success
     success=$(echo "$result" | jq -r '.result.success // false')
@@ -129,7 +130,8 @@ run_apex_test_class() {
         --tests "$class_name" \
         --result-format json \
         --wait 15 \
-        --synchronous 2>&1)
+        --synchronous \
+        --json) || true
 
     local outcome
     outcome=$(echo "$result" | jq -r '.result.summary.outcome // .result.summary.testsRan // "Unknown"')

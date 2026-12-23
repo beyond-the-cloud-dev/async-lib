@@ -47,6 +47,12 @@ describe('c-async-chain-map', () => {
         expect(po.all('[data-id="arc-label"]')[0].textContent).toContain('not met');
     });
 
+    it('describes every dependency in text for screen readers', async () => {
+        const po = await mount(failedSequence());
+        const lines = po.all('[data-id="dependency-text"] li').map(item => item.textContent);
+        expect(lines).toEqual(['Account rollups runs after Commission split succeeded, not met']);
+    });
+
     it('hangs finalizers under their parent and marks runtime inserts', async () => {
         const seq = sequence('c', [
             step({ chainSequence: 1, customJobId: 'c1', jobName: 'Create invoice' }),

@@ -30,6 +30,7 @@ export const page = (sequences, overrides = {}) => ({
     hasMore: false,
     olderChainCount: 0,
     canRequeue: true,
+    canOpenResults: true,
     fingerprint: 'fp-1',
     loadedAt: '2026-11-02T09:05:00.000Z',
     ...overrides

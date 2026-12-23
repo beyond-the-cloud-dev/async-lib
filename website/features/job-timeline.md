@@ -26,7 +26,8 @@ Async.queueable(new ReserveStockJob(lines))
 ```
 
 Place the `Async Jobs` component on the Order record page in App Builder and assign
-`AsyncResultAccess` to whoever should see it. That is the whole setup.
+`AsyncTimelineViewer` to whoever should see it. That is the whole setup. Who sees what is
+under [Who sees what](#who-sees-what).
 
 ![The Async Jobs card on a record page, with a chain running and the In flight chip lit](/images/job-timeline/running.png)
 
@@ -230,10 +231,30 @@ What the card refuses to render without a way out:
 | 300 characters of exception | a more link |
 | 40 nodes on the chain map | runs of completed nodes collapse into one that opens on click |
 
-The viewer needs read on `AsyncResult__c` and `AsyncResultLink__c` plus access to the controller
-class. The `AsyncResultAccess` permission set grants all of it. Without it the card says so by name.
-It is read on every result in the org, with View All, so the card is not a sharing boundary: give
-it to people who may see every job, not only the ones for the record in front of them.
+## Who sees what
+
+Access follows the record, not the result. The card shows the jobs linked to the record it sits on,
+and only to a user who can read that record. Apex decides what goes into the response; what a user
+may not see never reaches the browser.
+
+| Permission set | The card shows | Outside the card |
+| -------------- | -------------- | ---------------- |
+| none | nothing, the card says it has no access | nothing |
+| `AsyncTimelineViewer` | the jobs of records the user can read: names, status, timing, retries, chunk progress. A failed job says it failed and to contact an admin | nothing: no result records, list views or reports |
+| `AsyncTimelineViewer` + `AsyncTimelineErrorDetails` | the above plus the exception type, message and retry history | nothing |
+| `AsyncResultAccess` | everything, with links to the result records and the By chain list | read on every result in the org (View All), list views and reports |
+| `AsyncRequeueAccess`, on top of any of them | the requeue actions | nothing |
+
+- A record the user cannot read gets the same "no access" message as a missing permission set, so
+  the card does not confirm the record exists.
+- A chain can span records. Seeing the card's record shows the whole chain, but a linked record
+  the user cannot read is left out of the step, name and id.
+- Exception messages can carry data from other records. That is why a card-only viewer does not get
+  them unless you add `AsyncTimelineErrorDetails`. A user who can read the exception fields on
+  `AsyncResult__c` gets them either way.
+- `AsyncResultAccess` is read on every result with View All. Give it to people who may see every
+  job, not only the ones for the record in front of them. Card users need only `AsyncTimelineViewer`.
+- Requeue checks the same record access and only takes results of chains linked to that record.
 
 ## Requeue from the timeline
 
@@ -329,7 +350,8 @@ and four list views: Failed (last 7 days), In flight, Replayable and By chain.
 
 ## On a packaged install
 
-The component, the permission sets and the custom permission ship in the package. Place
-`Async Jobs` from App Builder, assign `btcdev__AsyncResultAccess` to viewers and
-`btcdev__AsyncRequeueAccess` to operators. Requeue from the timeline needs the same
+The component, the permission sets and the custom permissions ship in the package. Place
+`Async Jobs` from App Builder, assign `btcdev__AsyncTimelineViewer` to card users (plus
+`btcdev__AsyncTimelineErrorDetails` if they may see why a job failed), `btcdev__AsyncResultAccess`
+to admins and `btcdev__AsyncRequeueAccess` to operators. Requeue from the timeline needs the same
 `AsyncJobSerializer` registration as `Async.requeue()`, see [Requeue](/features/requeue).

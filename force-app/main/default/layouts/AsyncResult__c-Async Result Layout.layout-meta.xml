@@ -42,6 +42,10 @@
             </layoutItems>
             <layoutItems>
                 <behavior>Readonly</behavior>
+                <field>CronTriggerId__c</field>
+            </layoutItems>
+            <layoutItems>
+                <behavior>Readonly</behavior>
                 <field>CustomJobId__c</field>
             </layoutItems>
             <layoutItems>

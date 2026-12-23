@@ -3,8 +3,10 @@
  * Licensed under the MIT License (https://github.com/beyond-the-cloud-dev/async-lib/blob/main/LICENSE)
  *
  * v3.2.0
+ *
+ * Without sharing: AsyncJobTimelineController checks access to the record before it calls this.
  **/
-public with sharing class AsyncJobTimelineLoader {
+public without sharing class AsyncJobTimelineLoader {
     private static final Integer DEFAULT_DAYS_BACK = 7;
     private static final Integer DEFAULT_CHAIN_LIMIT = 10;
 
@@ -105,7 +107,7 @@ public with sharing class AsyncJobTimelineLoader {
                 (SELECT Key__c, Source__c, ObjectName__c FROM Links__r ORDER BY CreatedDate, Id)
             FROM AsyncResult__c
             WHERE ChainId__c IN :chainIds
-            WITH USER_MODE
+            WITH SYSTEM_MODE
             ORDER BY ChainSequence__c NULLS LAST, CreatedDate
         ];
     }
@@ -125,7 +127,7 @@ public with sharing class AsyncJobTimelineLoader {
             SELECT Id, ChainId__c, RequeuedFrom__c
             FROM AsyncResult__c
             WHERE RequeuedFrom__c IN :requeuedIds
-            WITH USER_MODE
+            WITH SYSTEM_MODE
             ORDER BY CreatedDate DESC
         ]) {
             if (!replayBySourceId.containsKey(replay.RequeuedFrom__c)) {
@@ -157,7 +159,7 @@ public with sharing class AsyncJobTimelineLoader {
                 ChainId__c IN :chainIds
                 AND Status__c = :QueueableManager.STATUS_ENQUEUED
                 AND SalesforceJobId__c != NULL
-            WITH USER_MODE
+            WITH SYSTEM_MODE
         ]) {
             jobIds.add(row.SalesforceJobId__c);
         }
@@ -173,7 +175,7 @@ public with sharing class AsyncJobTimelineLoader {
             SELECT Id, Status
             FROM AsyncApexJob
             WHERE Id IN :jobIds
-            WITH USER_MODE
+            WITH SYSTEM_MODE
         ]) {
             statusById.put(job.Id, job.Status);
         }
@@ -205,7 +207,7 @@ public with sharing class AsyncJobTimelineLoader {
             SELECT Status__c status, COUNT(Id) total, MAX(LastModifiedDate) touched
             FROM AsyncResult__c
             WHERE ChainId__c IN :chainIds
-            WITH USER_MODE
+            WITH SYSTEM_MODE
             GROUP BY Status__c
             ORDER BY Status__c
         ]) {
@@ -222,9 +224,16 @@ public with sharing class AsyncJobTimelineLoader {
             SELECT COUNT()
             FROM AsyncResultLink__c
             WHERE Key__c = :recordId AND Source__c = :QueueableManager.SOURCE_SALESFORCE
-            WITH USER_MODE
+            WITH SYSTEM_MODE
         ];
         parts.add('links:' + links);
+        Integer linksOfTheseChains = [
+            SELECT COUNT()
+            FROM AsyncResultLink__c
+            WHERE AsyncResult__r.ChainId__c IN :chainIds
+            WITH SYSTEM_MODE
+        ];
+        parts.add('chainLinks:' + linksOfTheseChains);
         return String.join(parts, '|');
     }
 

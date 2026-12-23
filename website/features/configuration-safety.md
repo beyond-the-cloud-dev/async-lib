@@ -39,6 +39,7 @@ Nothing is thrown and the job runs.
 | `MaxRecordLinks__c` above the framework cap | clamped to 5000 |
 | more records linked than `MaxRecordLinks__c` allows | the first ones are stored, the rest dropped, the warning says how many |
 | `TrackJobProgress__c = Yes` but the `ENQUEUED` row cannot be written | the job runs; its row is written when it settles |
+| `TrackSchedules__c = Yes` but the `AsyncSchedule__c` row cannot be written | the job is scheduled; only its row is missing. The reason is a `FRAMEWORK_ERROR` row in `AsyncResult__c`, unless the org has used up its hourly limit of platform events. A queueable, chunk run or batch writes its row on its next run |
 
 Every fallback degrades toward doing **less**, never toward doing something the developer did not
 ask for. Skipping retry is safe, because the job then runs exactly once, which is what its code

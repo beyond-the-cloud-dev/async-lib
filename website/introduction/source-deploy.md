@@ -17,9 +17,11 @@ If you installed the [unlocked package](/introduction/packaged-install), this pa
 | | |
 | --- | --- |
 | Classes | `Async`, `QueueableJob`, `ChunkJob`, `AsyncMock`, the builders, and their tests |
-| Object | `AsyncResult__c` with every field and its page layout |
+| Objects | `AsyncResult__c`, `AsyncResultLink__c` and `AsyncSchedule__c`, with their fields and page layouts |
+| Platform event | `AsyncLibEvent__e`, internal: it carries record writes out of your transaction |
+| Triggers | `AsyncBatchFailureTrigger` on `BatchApexErrorEvent`, `AsyncLibEventTrigger` on `AsyncLibEvent__e` |
 | Custom Metadata | `QueueableJobSetting__mdt`, its layout, and one record named `All` |
-| Permission set | `AsyncResultAccess` |
+| Permission sets | `AsyncResultAccess`, `AsyncTimelineViewer`, `AsyncTimelineErrorDetails`, `AsyncRequeueAccess` |
 
 All of it `public`, in your default namespace: `Async.queueable(...)`, `extends QueueableJob`,
 `AsyncResult__c`.
@@ -68,32 +70,41 @@ Redeploy from the new tag, the same way you deployed the first time. Read the
 [release notes](https://github.com/beyond-the-cloud-dev/async-lib/releases) first: a major version
 means a breaking change, and the notes say what to change.
 
-::: warning A redeploy replaces the `All` record
+::: tip Scheduled jobs can block the deploy
 
-`force-app/main/default/customMetadata/` holds one `QueueableJobSetting__mdt` record, `All`, with
-only `IsDisabled__c` and `QueueableJobName__c` set. A metadata deploy **replaces** a Custom
-Metadata record rather than merging it. Anything you set on `All` in the org that is not in that
-file, `CreateResult__c`, `MaxRetries__c`, `LoggerClass__c`, `StoreJobPayload__c`, is cleared.
+While a job scheduled through Async Lib is waiting, Salesforce rejects the deploy with `This
+schedulable class has jobs pending or in progress`. Turn on **Setup → Deployment Settings → Allow
+deployments of components when corresponding Apex jobs are pending or in progress**, or unschedule
+the jobs first and schedule them again after the deploy.
 
-Leave that folder out when you upgrade:
+:::
+
+::: warning A redeploy sets `IsDisabled__c` on `All` back to off
+
+The repository holds one `QueueableJobSetting__mdt` record, `All`, and it sets `IsDisabled__c` to
+`false`. If you turned it on to stop all queueable and chunk jobs, a redeploy lets them run again.
+
+Everything else you set on `All` is kept: `CreateResult__c`, `MaxRetries__c`, `LoggerClass__c`,
+`StoreJobPayload__c`, `TrackSchedules__c`. The file does not contain them, and Salesforce leaves
+fields that are not in the file alone. The per-job records you created yourself are not in the
+repository and are not touched.
+
+To keep your jobs disabled, remove the file before you deploy:
 
 ```bash
-sf project deploy start --source-dir force-app/main/default/classes \
-    --source-dir force-app/main/default/objects \
-    --source-dir force-app/main/default/layouts \
-    --source-dir force-app/main/default/permissionsets \
-    --target-org your-org
+rm force-app/main/default/customMetadata/QueueableJobSetting.All.md-meta.xml
+sf project deploy start --source-dir force-app --target-org your-org
 ```
 
-Or note your `All` values first and put them back after. The per-job records you created yourself
-are not in the repository and are untouched either way.
+The deploy button always includes the file, so use the CLI in that case.
 
 :::
 
 ## After the deploy
 
-1. Assign `AsyncResultAccess` to whoever should read `AsyncResult__c` in the UI or in reports. The
-   framework writes those records in system context and does not need it.
+1. Assign `AsyncResultAccess` to whoever should read `AsyncResult__c` in the UI or in reports, and
+   `AsyncTimelineViewer` to whoever only needs the `Async Jobs` record page card. The framework
+   writes those records in system context and does not need either.
 2. Open `QueueableJobSetting__mdt` and decide what `All` should say. Nothing is on by default: no
    result rows, no retry, no logger, no payload storage. See
    [Configuration Safety](/features/configuration-safety) for what a wrong value does.

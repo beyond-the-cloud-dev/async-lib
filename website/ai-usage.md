@@ -178,7 +178,8 @@ Base classes: `QueueableJob.Finalizer` for a job attached with `attachFinalizer(
 marker, `implements Database.AllowsCallouts`, on any of them.
 
 Inside `work()` of a `ChunkJob`, `getRun()` gives `currentPageNumber()`, `hasRemainingPages()`,
-`totalSize`, `chunkSize` and `remainingWorkSummary()`.
+`totalSize`, `chunkSize` and `remainingWorkSummary()`. Source deploy only: on the `btcdev` package
+`getRun()` is not visible, so read the page number in `resetBeforeNextChunk(Integer pageNumber)`.
 
 ## What you get back
 

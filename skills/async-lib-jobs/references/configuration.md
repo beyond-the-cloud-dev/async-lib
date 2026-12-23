@@ -2,6 +2,7 @@
 
 - [Settings in custom metadata](#settings-in-custom-metadata)
 - [Result rows](#result-rows)
+- [Scheduled jobs](#scheduled-jobs)
 - [Running failed jobs again](#running-failed-jobs-again)
 - [Record page timeline](#record-page-timeline)
 - [Failed batch scopes](#failed-batch-scopes)
@@ -25,6 +26,7 @@
 | `StoreJobPayload__c` (`Yes` / `No`) | Stores the job so that it can be run again |
 | `JobSerializerClass__c` | Packaged install only, see below |
 | `MaxRecordLinks__c` | Links stored per job, at most 5000 |
+| `TrackSchedules__c` (`Yes` / `No`) | Writes an `AsyncSchedule__c` row for every scheduled job. Off by default |
 
 ## Result rows
 
@@ -33,7 +35,16 @@
 - `Status__c`: `ENQUEUED`, `COMPLETED`, `FAILED`, `SKIPPED_DEPENDENCY`, `SKIPPED_CHAIN_STOPPED`, `SKIPPED_CHUNK_STOPPED`, `SKIPPED_EXPLICIT`, `SKIPPED_DISABLED`, `FRAMEWORK_ERROR`.
 - `ExceptionType__c`, `ExceptionMessage__c` and `RetryHistory__c` say what went wrong. `RetryHistory__c` also lists configuration warnings.
 - Readers need the `AsyncResultAccess` permission set. It shows every result in the org.
-- Rows are never deleted on their own. Schedule `AsyncResultCleanupBatch` with `failedOlderThanDays(n)`, `othersOlderThanDays(n)` or both.
+- Rows are never deleted on their own. Schedule `AsyncResultCleanupBatch` with `failedOlderThanDays(n)`, `othersOlderThanDays(n)` or both. `preview()` on the same object deletes nothing and returns the counts: `failed`, `others` and `orphanSchedules`.
+- `CronTriggerId__c` is the schedule whose run wrote the row.
+
+## Scheduled jobs
+
+`CronTrigger` doesn't say what a scheduled job runs. With `TrackSchedules__c` set to `Yes`, every job scheduled through Async Lib gets one `AsyncSchedule__c` row: `CronTriggerId__c`, `JobType__c` (`QUEUEABLE`, `CHUNK`, `BATCHABLE` or `SCHEDULABLE`), `ClassName__c`, `ScopeSize__c` and `LastRunId__c`, the latest run.
+
+- The row is written a moment after `schedule()`, in another transaction. In a test, call `Test.getEventBus().deliver()` before reading it.
+- A row doesn't prove the job is still scheduled. Start from `CronTrigger` and join on `CronTriggerId__c`.
+- Readers need the `AsyncResultAccess` permission set.
 
 ## Running failed jobs again
 
@@ -89,3 +100,4 @@ The `btcdev` package can't serialize your classes or find them by name unless th
 | `restoreStateOnNextChunk()` | The job extends `BaseChunkJob` |
 | `Async.requeue(...)` | `AsyncJobSerializer`, named in `JobSerializerClass__c` |
 | `LoggerClass__c` | The logger class is `global`, its methods stay `public` |
+| `TrackSchedules__c`, `AsyncSchedule__c` | Only the prefix |

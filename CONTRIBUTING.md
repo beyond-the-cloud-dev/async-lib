@@ -105,7 +105,7 @@ Before submitting your PR, make sure you've:
 - [ ] Added or updated unit tests (if applicable)
 - [ ] Verified that all existing tests pass (`npm test`)
 - [ ] Run linting and formatting (`npm run lint`, `npm run prettier`)
-- [ ] Updated the documentation site if needed, and for any public API change also `website/ai-usage.md`, the one-page contract agents read (take signatures from the code, not from memory)
+- [ ] Updated the documentation site if needed, and for any public API change also `website/ai-usage.md`, the one-page contract agents read and the skills in `skills/` (take signatures from the code, not from memory)
 - [ ] Added a consumer-perspective test in `dev/package-tests/consumer-app` for any new `global` surface
 - [ ] Checked [API evolution rules](dev/docs/api-evolution.md) if you touched a `global` type or added an extension point
 - [ ] Changed `AsyncResult__c` or `AsyncResultLink__c` by adding only: no field, object or picklist value renamed, removed or given a new meaning ([the schema is part of the API](dev/docs/api-evolution.md#the-schema-is-part-of-the-api))

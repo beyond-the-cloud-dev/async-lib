@@ -91,7 +91,7 @@ Set `LoggerClass__c` to `AsyncJobLogger` on the `All` record. The other interfac
 
 ## Packaged install
 
-The `btcdev` package can't serialize your classes or find a `public` one by name, so some features need a class in your own code. Deploy `ApexFluentlyNamespaceBoundaryBridge` from [`extras/classes`](https://github.com/beyond-the-cloud-dev/async-lib/tree/main/extras/classes) once, unchanged. It is `global` and has a `query` action that can run SOQL in system mode, so tell the user what it is. Without it, the old way still works: `BaseQueueableJob`, `BaseChunkJob`, `AsyncJobSerializer` and a `global` logger.
+The `btcdev` package can't serialize your classes or find a `public` one by name, so some features need a class in your own code. Deploy `ApexFluentlyNamespaceBoundaryBridge` from [`extras/classes`](https://github.com/beyond-the-cloud-dev/async-lib/tree/main/extras/classes) once, unchanged. It is `global` and has a `query` action that can run SOQL in system mode, so tell the user what it is. An org that still has `BaseQueueableJob`, `BaseChunkJob` or `AsyncJobSerializer` from before 3.3.0 can keep them. Do not write new ones.
 
 | Feature | What it needs |
 |---|---|

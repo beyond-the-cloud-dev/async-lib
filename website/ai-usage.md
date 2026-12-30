@@ -147,11 +147,11 @@ public class ImportJob extends QueueableJob {
 | `void work(List<SObject> page)` | `ChunkJob` | always; one page of the run |
 | `Boolean isRetryable(Exception ex)` | `QueueableJob` | veto a retry for a specific exception; default `true` |
 | `void onFinalFailure(Async.FailureContext ctx)` | `QueueableJob` | once, after the last attempt fails |
-| `QueueableJob cloneForDeepCopy()` | `QueueableJob` | packaged installs without the bridge; see `extras/BaseQueueableJob` |
+| `QueueableJob cloneForDeepCopy()` | `QueueableJob` | only to replace the default copy; packaged installs get it from the bridge |
 | `void resetBeforeRetry(Integer attempt)` | `implements Async.Retryable` | clear state before a retry; required by `retry(n)` unless `restoreStateOnRetry()` |
 | `void resetBeforeNextChunk(Integer pageNumber)` | `implements Async.ChunkResettable` | clear state before the next page; required by every `ChunkJob` unless `restoreStateOnNextChunk()` |
 | `onJobEnqueued` / `onJobSucceeded` / `onJobFailed` / `onRetryEnqueued` | `implements Async.OnJobEnqueued` etc. | lifecycle events, on the job or on a class registered in `LoggerClass__c` |
-| `serialize(QueueableJob)` / `deserialize(String className, String payload)` | `implements Async.JobSerializer` | packaged installs using `requeue()` without the bridge; see `extras/AsyncJobSerializer` |
+| `serialize(QueueableJob)` / `deserialize(String className, String payload)` | `implements Async.JobSerializer` | only for a job that needs its own payload format; packaged installs get the default from the bridge |
 | `List<SObject> load(Set<Id> failedRecordIds)` | `implements Async.BatchRecordLoader` | passed to `requeueBatchFailures` when a field list cannot reload the failed records |
 | nothing | `implements Database.RaisesPlatformEvents`, on a `Database.Batchable` | standard marker; makes Async Lib record and log every failed scope of that batch |
 
@@ -472,9 +472,8 @@ Things that read as bugs and are not, and things agents get wrong on the first t
   framework throws and catches it once per job to read the class name.
   [Expected Exceptions](/explanations/expected-exceptions-in-debug-logs).
 - **`deepClone()`, `restoreStateOn*()` and `requeue()` need the bridge on a packaged install.**
-  Deploy `extras/ApexFluentlyNamespaceBoundaryBridge` once, unchanged. Without it: extend
-  `extras/BaseQueueableJob` or `BaseChunkJob` and register `extras/AsyncJobSerializer`. Source
-  deploys need nothing.
+  Deploy `extras/ApexFluentlyNamespaceBoundaryBridge` once, unchanged. Do not write a base class or
+  a serializer for it. Source deploys need nothing.
   [Deep Clone in Packages](/explanations/deep-clone-in-packages).
 - **Inside a `QueueableJob` subclass write `Async.Backoff.exponential(1)`, not `Backoff.exponential(1)`.**
   The inherited `backoff` field shadows the type there.

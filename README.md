@@ -55,7 +55,7 @@ Two ways in. Pick one.
   <img alt="Install Unlocked Package" src="https://img.shields.io/badge/Install-Unlocked%20Package-blue?style=for-the-badge&logo=salesforce">
 </a>
 
-Versioned, uninstallable, upgrades by installing the next version. Every class carries the `btcdev.` prefix and a few features need a class copied from [`extras/`](./extras). Guide: [Installing as a Package](https://async.beyondthecloud.dev/introduction/packaged-install).
+Versioned, uninstallable, upgrades by installing the next version. Every class carries the `btcdev.` prefix and a few features need one class deployed from [`extras/`](./extras). Guide: [Installing as a Package](https://async.beyondthecloud.dev/introduction/packaged-install).
 
 ### Source deploy
 
@@ -89,7 +89,7 @@ The files are in [`skills`](./skills). Read more in the [documentation](https://
 | Folder | For | What it is |
 | --- | --- | --- |
 | `force-app` | everyone | the library |
-| `extras` | packaged installs | optional classes you copy into your org |
+| `extras` | packaged installs | the one class you deploy into your org |
 | `website` | everyone | the docs site |
 | `release-notes` | everyone | what changed in each version |
 | `scripts`, `config` | maintainers | release, PMD and header scripts, scratch org definition |

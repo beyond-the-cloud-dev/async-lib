@@ -573,10 +573,8 @@ carry forward, which is also why the `ChunkSource` itself is never serialized: a
 
 ::: warning Package Usage
 
-The restore takes a deep copy, so on a namespaced install the job needs a
-`cloneForDeepCopy()` override. Write it per job, or extend `BaseChunkJob`, which
-does it for you. See
-[Deep Clone in Packages](/explanations/deep-clone-in-packages).
+The restore takes a deep copy, so on a namespaced install deploy
+[the bridge](/introduction/packaged-install#_3-deploy-the-bridge-once) once.
 `resetBeforeNextChunk()` needs neither.
 
 :::

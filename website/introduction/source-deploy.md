@@ -99,8 +99,8 @@ the checklist. In short:
 - deploy `ApexFluentlyNamespaceBoundaryBridge` once, or make any class registered in
   `LoggerClass__c` or `JobSerializerClass__c` `global`. Keep them `public` until then, like any
   other class of yours; a source deploy has no boundary to cross
-- the features that copy or store a job start needing the
-  [`extras`](https://github.com/beyond-the-cloud-dev/async-lib/tree/main/extras) base classes
+- the features that copy or store a job start needing the bridge class from
+  [`extras`](https://github.com/beyond-the-cloud-dev/async-lib/tree/main/extras)
 
 The data does not move. `AsyncResult__c` and `btcdev__AsyncResult__c` are different objects, so
 history stays on the old one and new jobs write to the new one. Uninstall the source classes only

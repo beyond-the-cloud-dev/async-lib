@@ -354,4 +354,4 @@ The component, the permission sets and the custom permissions ship in the packag
 `Async Jobs` from App Builder, assign `btcdev__AsyncTimelineViewer` to card users (plus
 `btcdev__AsyncTimelineErrorDetails` if they may see why a job failed), `btcdev__AsyncResultAccess`
 to admins and `btcdev__AsyncRequeueAccess` to operators. Requeue from the timeline needs the same
-`AsyncJobSerializer` registration as `Async.requeue()`, see [Requeue](/features/requeue).
+bridge class as `Async.requeue()`, see [Requeue](/features/requeue).

@@ -103,8 +103,7 @@ or for a job that needs its own format.
 
 :::
 
-The class is ready to copy from
-[`extras/classes/AsyncJobSerializer.cls`](https://github.com/beyond-the-cloud-dev/async-lib/tree/main/extras/classes):
+A serializer is this small:
 
 ```apex
 global class AsyncJobSerializer implements btcdev.Async.JobSerializer {

@@ -11,7 +11,7 @@ Two ways to get Async Lib into an org. Pick one, then follow its guide.
 | How | one install link | deploy button, `sf` CLI, or copy the source |
 | Namespace | `btcdev.` on every class, `btcdev__` on every field | none |
 | Upgrade | install the next version | redeploy from the next tag |
-| Extra setup | a few `extras` classes for features that copy or store a job | none |
+| Extra setup | one `extras` class, deployed once, for features that copy or store a job | none |
 | Pick it when | you want a versioned, uninstallable unit and an upgrade path you do not maintain | you want to read, vendor or patch the code, or you cannot install packages |
 
 ## Install as Unlocked Package
@@ -26,8 +26,8 @@ Install the latest version of Async Lib as an unlocked package:
 https://login.salesforce.com/packaging/installPackage.apexp?p0=04tP6000003qA4nIAE
 ```
 
-Then follow [Installing as a Package](/introduction/packaged-install): the prefix, the `extras`
-classes, what has to be `global`, and the permission set.
+Then follow [Installing as a Package](/introduction/packaged-install): the prefix, the bridge
+class from `extras`, and the permission set.
 
 ## Deploy the Source
 

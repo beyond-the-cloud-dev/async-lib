@@ -78,28 +78,20 @@ Two fields on `QueueableJobSetting__mdt` name a class for Async Lib to construct
 | Field | Implements | With the bridge | Without it |
 | ----- | ---------- | --------------- | ---------- |
 | `LoggerClass__c` | one or more of `btcdev.Async.OnJobEnqueued`, `OnJobSucceeded`, `OnJobFailed`, `OnRetryEnqueued` | `public` is enough | the class must be `global` |
-| `JobSerializerClass__c` | `btcdev.Async.JobSerializer` | not needed, leave it empty | `AsyncJobSerializer` from `extras`, `global` |
+| `JobSerializerClass__c` | `btcdev.Async.JobSerializer` | not needed, leave it empty | your own serializer, `global`, see [Requeue](/features/requeue#on-a-packaged-install-register-a-serializer) |
 
 A serializer you do register still wins over the bridge. A name that does not resolve degrades
 rather than throws: no logging, or `NotSerializable` on the result, plus a warning in
 `RetryHistory__c` naming the field. It never stops a job. See
 [Configuration Safety](/features/configuration-safety).
 
-### Without the bridge
+### If you installed before 3.3.0
 
-Everything above also works without it, the way it did before 3.3.0, with one class per feature
-copied from [`extras/classes/`](https://github.com/beyond-the-cloud-dev/async-lib/tree/main/extras/classes):
-
-| Copy | When you use | Then |
-| ---- | ------------ | ---- |
-| `BaseQueueableJob` | `deepClone()`, `restoreStateOnRetry()` | `extends BaseQueueableJob` instead of `btcdev.QueueableJob` |
-| `BaseQueueableJob.Finalizer` | the same, on a finalizer | `extends BaseQueueableJob.Finalizer` |
-| `BaseChunkJob` | `restoreStateOnNextChunk()` | `extends BaseChunkJob` instead of `btcdev.ChunkJob` |
-| `AsyncJobSerializer` | `Async.requeue()` | name it in `JobSerializerClass__c`, keep it `global` |
-
-Jobs that already extend those base classes keep working with the bridge deployed, so there is
-nothing to migrate. Why the base classes exist is in
-[Deep Clone in Packages](/explanations/deep-clone-in-packages), and the serializer in
+Until 3.2.0 this step was a set of classes to copy: `BaseQueueableJob`, `BaseChunkJob` and
+`AsyncJobSerializer`. If you have them, they keep working, with or without the bridge, and there is
+nothing to migrate. A job that extends `BaseQueueableJob` keeps its own copy logic, and a serializer
+named in `JobSerializerClass__c` still wins. New jobs do not need them, and the repository no longer
+carries them. How they work is in [Deep Clone in Packages](/explanations/deep-clone-in-packages) and
 [Requeue](/features/requeue).
 
 ### 5. Assign the permission set
@@ -171,8 +163,7 @@ btcdev.AsyncMock.jobSettings(
         new btcdev__QueueableJobSetting__mdt(
             btcdev__QueueableJobName__c = 'All',
             btcdev__LoggerClass__c = 'MyAsyncLogger',
-            btcdev__StoreJobPayload__c = 'Yes',
-            btcdev__JobSerializerClass__c = 'AsyncJobSerializer'
+            btcdev__StoreJobPayload__c = 'Yes'
         )
     }
 );

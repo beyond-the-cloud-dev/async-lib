@@ -135,6 +135,9 @@ a record you create:
 2. Set `QueueableJobName__c` to `All`. The label and the name are up to you.
 3. Fill in what should apply to every job, for example `TrackSchedules__c` = `Yes`.
 
+If you installed before 3.3.0 you already have an `All` record, from the time the package shipped
+one. Keep using it: the upgrade leaves it in place with its values.
+
 The record is yours, so a package upgrade leaves it alone. Keep it in source control and deploy it
 to every sandbox with the rest of your metadata. A record named after a class overrides it for that
 class, field by field.

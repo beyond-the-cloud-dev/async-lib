@@ -14,6 +14,14 @@ private class NamespaceBoundaryBridgeTest {
     private static final String CLASS_WITH_A_FAILING_CONSTRUCTOR = 'ClassWhoseConstructorThrows';
     private static final String SERIALIZER_MARK = 'marked:';
 
+    static {
+        ignoreTheSettingsOfThisOrg();
+    }
+
+    private static void ignoreTheSettingsOfThisOrg() {
+        AsyncMock.jobSettings(new List<QueueableJobSetting__mdt>());
+    }
+
     @IsTest
     private static void shouldReachNothingWhenNoBridgeIsDeployed() {
         Assert.isFalse(NamespaceBoundaryBridge.reaches(PlainJob.class.getName()));

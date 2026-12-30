@@ -10,6 +10,14 @@
 @SuppressWarnings('PMD.ApexAssertionsShouldIncludeMessage')
 @IsTest
 private class AsyncCallableTest {
+    static {
+        ignoreTheSettingsOfThisOrg();
+    }
+
+    private static void ignoreTheSettingsOfThisOrg() {
+        AsyncMock.jobSettings(new List<QueueableJobSetting__mdt>());
+    }
+
     @IsTest
     private static void shouldDescribeTheVersionActionsAndObjectNames() {
         Map<String, Object> description = (Map<String, Object>) JSON.deserializeUntyped(

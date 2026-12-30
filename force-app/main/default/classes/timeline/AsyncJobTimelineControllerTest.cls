@@ -28,6 +28,14 @@ private class AsyncJobTimelineControllerTest {
         userWith(VIEWER_ALIAS, new List<String>{ VIEWER_ACCESS });
     }
 
+    static {
+        ignoreTheSettingsOfThisOrg();
+    }
+
+    private static void ignoreTheSettingsOfThisOrg() {
+        AsyncMock.jobSettings(new List<QueueableJobSetting__mdt>());
+    }
+
     @IsTest
     private static void shouldLoadSequencesNewestFirstWithinTheWindow() {
         Account order = new Account(Name = 'Order');

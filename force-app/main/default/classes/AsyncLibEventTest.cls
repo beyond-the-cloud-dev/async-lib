@@ -15,6 +15,14 @@ private class AsyncLibEventTest {
     private static final String CRON_TRIGGER_PREFIX = CronTrigger.SObjectType.getDescribe()
         .getKeyPrefix();
 
+    static {
+        ignoreTheSettingsOfThisOrg();
+    }
+
+    private static void ignoreTheSettingsOfThisOrg() {
+        AsyncMock.jobSettings(new List<QueueableJobSetting__mdt>());
+    }
+
     @IsTest
     private static void shouldNotPublishARowItCanSaveDirectly() {
         Boolean isSafe = AsyncLibEventPublisher.saveOrPublish(

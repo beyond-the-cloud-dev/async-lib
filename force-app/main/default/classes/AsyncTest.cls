@@ -43,6 +43,14 @@ private class AsyncTest implements Database.Batchable<SObject> {
     private static Map<String, String> priorityChainByTag = new Map<String, String>();
     private static Async.JobContext capturedJobContext;
 
+    static {
+        ignoreTheSettingsOfThisOrg();
+    }
+
+    private static void ignoreTheSettingsOfThisOrg() {
+        AsyncMock.jobSettings(new List<QueueableJobSetting__mdt>());
+    }
+
     @IsTest
     private static void shouldEnqueue60QueueablesSuccessfully() {
         SuccessfulQueueableTest q = new SuccessfulQueueableTest();
@@ -2390,10 +2398,11 @@ private class AsyncTest implements Database.Batchable<SObject> {
 
     @IsTest
     private static void shouldForgetMockedJobSettingsOnReset() {
+        String nameOnlyTheMockHas = 'JobThatExistsOnlyInThisMock';
         AsyncMock.jobSettings(
             new List<QueueableJobSetting__mdt>{
                 new QueueableJobSetting__mdt(
-                    QueueableJobName__c = QueueableManager.QUEUEABLE_JOB_SETTING_ALL,
+                    QueueableJobName__c = nameOnlyTheMockHas,
                     MaxRetries__c = 3
                 )
             }
@@ -2401,13 +2410,8 @@ private class AsyncTest implements Database.Batchable<SObject> {
 
         AsyncMock.reset();
 
-        QueueableChain chain = new QueueableChain();
-        StateCarryingRetryJob job = new StateCarryingRetryJob();
-        chain.addJob(job);
-
-        Assert.areEqual(
-            0,
-            job.maxRetries,
+        Assert.isFalse(
+            QueueableJobSettings.jobSettingByName.containsKey(nameOnlyTheMockHas),
             'reset() must clear mocked settings with everything else.'
         );
     }

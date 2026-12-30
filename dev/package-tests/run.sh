@@ -36,6 +36,8 @@ usage() {
     echo "  --cleanup          Clean up scheduled jobs after tests"
     echo "  --all              Deploy + test + cleanup (default)"
     echo "  --test-only        Run tests without deploy or cleanup"
+    echo "  --without-bridge   Leave out ApexFluentlyNamespaceBoundaryBridge and its tests,"
+    echo "                     to prove a package install still works without the bridge"
     echo "  --help             Show this help"
     exit 0
 }
@@ -52,13 +54,31 @@ deploy_helpers() {
 
     if [ "$status" = "Succeeded" ]; then
         echo -e "${GREEN}Helper classes deployed successfully${NC}"
-        return 0
+        [ "$WITH_BRIDGE" = true ] || return 0
+        deploy_bridge
+        return $?
     else
         local message
         message=$(echo "$result" | jq -r '.message // .result.details.componentFailures[0].problem // "Unknown error"')
         echo -e "${RED}Helper deploy failed: $message${NC}"
         return 1
     fi
+}
+
+deploy_bridge() {
+    echo -e "${BLUE}=== Deploying the namespace boundary bridge and its tests ===${NC}"
+    local result
+    result=$(sf project deploy start \
+        --source-dir "$PROJECT_ROOT/extras/classes/ApexFluentlyNamespaceBoundaryBridge.cls" \
+        --source-dir "$SCRIPT_DIR/bridge-app/force-app" \
+        --json) || true
+
+    if [ "$(echo "$result" | jq -r '.result.status // "Unknown"')" = "Succeeded" ]; then
+        echo -e "${GREEN}Bridge deployed successfully${NC}"
+        return 0
+    fi
+    echo -e "${RED}Bridge deploy failed: $(echo "$result" | jq -r '.message // .result.details.componentFailures[0].problem // "Unknown error"')${NC}"
+    return 1
 }
 
 cleanup_jobs() {
@@ -157,10 +177,14 @@ run_apex_test_class() {
 }
 
 discover_deployed_test_classes() {
-    local deploy_classes_dir="$SCRIPT_DIR/consumer-app/force-app/main/default/classes"
-    [ -d "$deploy_classes_dir" ] || return 0
-    grep -l '^@IsTest' "$deploy_classes_dir"/*.cls 2>/dev/null | while IFS= read -r f; do
-        basename "$f" .cls
+    local apps=(consumer-app)
+    [ "$WITH_BRIDGE" = true ] && apps+=(bridge-app)
+    local app
+    for app in "${apps[@]}"; do
+        grep -l '^@IsTest' "$SCRIPT_DIR/$app/force-app/main/default/classes"/*.cls 2>/dev/null |
+            while IFS= read -r f; do
+                basename "$f" .cls
+            done
     done
 }
 
@@ -212,12 +236,14 @@ print_summary() {
 }
 
 MODE="all"
+WITH_BRIDGE=true
 while [[ $# -gt 0 ]]; do
     case $1 in
         --deploy-helpers) MODE="deploy" ;;
         --cleanup) MODE="cleanup" ;;
         --all) MODE="all" ;;
         --test-only) MODE="test-only" ;;
+        --without-bridge) WITH_BRIDGE=false ;;
         --help) usage ;;
         *) echo "Unknown option: $1"; usage ;;
     esac

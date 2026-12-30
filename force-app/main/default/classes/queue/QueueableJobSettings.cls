@@ -5,6 +5,8 @@
  * v3.2.0
  **/
 public inherited sharing class QueueableJobSettings {
+    private static final String SWITCHED_ON = 'Yes';
+
     @TestVisible
     public static Map<String, QueueableJobSetting__mdt> jobSettingByName {
         get {
@@ -24,13 +26,55 @@ public inherited sharing class QueueableJobSettings {
         return settings;
     }
 
-    public static QueueableJobSetting__mdt forAllJobs() {
-        return jobSettingByName.get(QueueableManager.QUEUEABLE_JOB_SETTING_ALL);
+    private static List<QueueableJobSetting__mdt> mostSpecificFirst(String jobClassName) {
+        List<QueueableJobSetting__mdt> settings = new List<QueueableJobSetting__mdt>();
+        for (
+            String settingName : new List<String>{
+                jobClassName,
+                QueueableManager.QUEUEABLE_JOB_SETTING_ALL
+            }
+        ) {
+            QueueableJobSetting__mdt setting = jobSettingByName.get(settingName);
+            if (setting != null) {
+                settings.add(setting);
+            }
+        }
+        return settings;
+    }
+
+    public static Object valueFor(String jobClassName, SObjectField field) {
+        for (QueueableJobSetting__mdt setting : mostSpecificFirst(jobClassName)) {
+            Object value = setting.get(field);
+            if (value != null && String.isNotBlank(String.valueOf(value))) {
+                return value;
+            }
+        }
+        return null;
+    }
+
+    public static Boolean isSwitchedOn(String jobClassName, SObjectField field) {
+        return valueFor(jobClassName, field) == SWITCHED_ON;
+    }
+
+    private static Boolean isTickedOnAnyRecordFor(String jobClassName, SObjectField field) {
+        for (QueueableJobSetting__mdt setting : mostSpecificFirst(jobClassName)) {
+            if (setting.get(field) == true) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static Boolean isEveryJobDisabled() {
+        return isTickedOnAnyRecordFor(null, QueueableJobSetting__mdt.IsDisabled__c);
     }
 
     public static Boolean createResultEnabledFor(QueueableJob job) {
-        return forAllJobs()?.CreateResult__c == true ||
-            jobSettingByName.get(job.className)?.CreateResult__c == true;
+        return createResultEnabledFor(job.className);
+    }
+
+    public static Boolean createResultEnabledFor(String jobClassName) {
+        return isTickedOnAnyRecordFor(jobClassName, QueueableJobSetting__mdt.CreateResult__c);
     }
 
     public static Boolean isDisabled(QueueableJob job) {
@@ -66,15 +110,12 @@ public inherited sharing class QueueableJobSettings {
     }
 
     private static QueueableJobSetting__mdt retrySettingFor(String jobClassName) {
-        QueueableJobSetting__mdt setting = jobSettingByName.get(jobClassName);
-        if (setting == null || setting.MaxRetries__c == null) {
-            setting = forAllJobs();
+        for (QueueableJobSetting__mdt setting : mostSpecificFirst(jobClassName)) {
+            if (setting.MaxRetries__c != null) {
+                return setting.MaxRetries__c > 0 ? setting : null;
+            }
         }
-        Boolean hasRetryDefault =
-            setting != null &&
-            setting.MaxRetries__c != null &&
-            setting.MaxRetries__c > 0;
-        return hasRetryDefault ? setting : null;
+        return null;
     }
 
     private static Set<String> parseExceptionTypes(String csv) {

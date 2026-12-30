@@ -649,7 +649,7 @@ public inherited sharing class QueueableChain {
         if (QueueableJobSettings.jobSettingByName.isEmpty()) {
             return;
         }
-        if (QueueableJobSettings.forAllJobs()?.IsDisabled__c == true) {
+        if (QueueableJobSettings.isEveryJobDisabled()) {
             markDisabledAndRecord(new List<QueueableJob>(jobs));
             jobs.clear();
             return;

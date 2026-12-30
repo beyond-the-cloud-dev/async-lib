@@ -15,7 +15,8 @@ global inherited sharing class AsyncCallable implements Callable {
         'cleanup' => new Cleanup(),
         'cleanupPreview' => new CleanupPreview(),
         'describe' => new Describe(),
-        'requeue' => new Requeue()
+        'requeue' => new Requeue(),
+        'settings' => new Settings()
     };
 
     global Object call(String action, Map<String, Object> args) {
@@ -99,6 +100,24 @@ global inherited sharing class AsyncCallable implements Callable {
             BatchableSchedulable.class.getName() => Async.AsyncType.BATCHABLE.name(),
             QueueableChainSchedulable.class.getName() => CHAIN_START
         };
+    }
+
+    private class Settings implements Action {
+        public Object run(Arguments args) {
+            return new SettingsResponse();
+        }
+    }
+
+    public class SettingsResponse {
+        public Boolean trackSchedules = QueueableJobSettings.isSwitchedOn(
+            null,
+            QueueableJobSetting__mdt.TrackSchedules__c
+        );
+        public Boolean createResult = QueueableJobSettings.createResultEnabledFor((String) null);
+        public Boolean trackJobProgress = QueueableJobSettings.isSwitchedOn(
+            null,
+            QueueableJobSetting__mdt.TrackJobProgress__c
+        );
     }
 
     private class Requeue implements Action {

@@ -11,8 +11,9 @@ Everything a **packaged** install needs that a source deploy does not, on one pa
 boundary and everything already works.
 
 Most of the library needs nothing beyond the `btcdev.` prefix. A few features copy or store your
-job, and those need one class from [`extras/`](https://github.com/beyond-the-cloud-dev/async-lib/tree/main/extras/classes)
-in your namespace. That is the whole story, and the rest of this page is the details.
+job, or create a class of yours by name. For those, deploy one class from
+[`extras/`](https://github.com/beyond-the-cloud-dev/async-lib/tree/main/extras/classes) once: `ApexFluentlyNamespaceBoundaryBridge`. That is the
+whole story, and the rest of this page is the details.
 
 ## The one rule behind all of it
 
@@ -47,39 +48,59 @@ Every class, object and field carries it.
 The framework's error messages use the right prefix for the org they run in, so whatever a message
 tells you to write can be pasted as is.
 
-### 3. Copy the `extras` classes you need
+### 3. Deploy the bridge once
 
-The classes in
-[`extras/classes/`](https://github.com/beyond-the-cloud-dev/async-lib/tree/main/extras/classes)
-belong in your namespace, which is exactly why they cannot ship inside the package. Copy the ones
-for the features you use and rename them however you like.
+Deploy
+[`ApexFluentlyNamespaceBoundaryBridge`](https://github.com/beyond-the-cloud-dev/async-lib/tree/main/extras/classes)
+to your org, as it is. It does in your namespace the three things package code cannot do: copy your
+job, turn it into JSON and back, and create a class of yours by name. Async Lib looks for it by
+name and uses it when it is there.
+
+That one class covers `deepClone()`, `restoreStateOnRetry()`, `restoreStateOnNextChunk()` and
+`Async.requeue()`, for every job, finalizer and chunk job, with no base class to extend.
+`implements Database.AllowsCallouts` works as on any job. A job that overrides `cloneForDeepCopy()`
+keeps its own copy logic.
+
+::: warning Know what you deploy
+
+The class is `global`, so any Apex in the org can call it, other installed packages included. Async
+Lib uses its `deepCopy`, `serialize`, `deserialize` and `newInstance` actions. It also has a `query`
+action that runs the SOQL it is given, in system mode and without sharing when the caller asks for
+that. Async Lib never calls it. Apex Fluently and SOQL Lib share the same class, so deploy it once
+for all three.
+
+:::
+
+### 4. Classes you register by name
+
+Two fields on `QueueableJobSetting__mdt` name a class for Async Lib to construct.
+
+| Field | Implements | With the bridge | Without it |
+| ----- | ---------- | --------------- | ---------- |
+| `LoggerClass__c` | one or more of `btcdev.Async.OnJobEnqueued`, `OnJobSucceeded`, `OnJobFailed`, `OnRetryEnqueued` | `public` is enough | the class must be `global` |
+| `JobSerializerClass__c` | `btcdev.Async.JobSerializer` | not needed, leave it empty | `AsyncJobSerializer` from `extras`, `global` |
+
+A serializer you do register still wins over the bridge. A name that does not resolve degrades
+rather than throws: no logging, or `NotSerializable` on the result, plus a warning in
+`RetryHistory__c` naming the field. It never stops a job. See
+[Configuration Safety](/features/configuration-safety).
+
+### Without the bridge
+
+Everything above also works without it, the way it did before 3.3.0, with one class per feature
+copied from [`extras/classes/`](https://github.com/beyond-the-cloud-dev/async-lib/tree/main/extras/classes):
 
 | Copy | When you use | Then |
 | ---- | ------------ | ---- |
 | `BaseQueueableJob` | `deepClone()`, `restoreStateOnRetry()` | `extends BaseQueueableJob` instead of `btcdev.QueueableJob` |
 | `BaseQueueableJob.Finalizer` | the same, on a finalizer | `extends BaseQueueableJob.Finalizer` |
 | `BaseChunkJob` | `restoreStateOnNextChunk()` | `extends BaseChunkJob` instead of `btcdev.ChunkJob` |
-| `AsyncJobSerializer` | `Async.requeue()` | register it, see step 4 |
+| `AsyncJobSerializer` | `Async.requeue()` | name it in `JobSerializerClass__c`, keep it `global` |
 
-Callouts are a marker, not a base class, so `implements Database.AllowsCallouts` works on any of
-them. Why the base classes exist is in
+Jobs that already extend those base classes keep working with the bridge deployed, so there is
+nothing to migrate. Why the base classes exist is in
 [Deep Clone in Packages](/explanations/deep-clone-in-packages), and the serializer in
 [Requeue](/features/requeue).
-
-### 4. Declare `global` on anything you register by name
-
-Two fields on `QueueableJobSetting__mdt` name a class for Async Lib to construct. Both classes
-must be `global`, or the name resolves to nothing. Only the class needs it, the methods stay
-`public`.
-
-| Field | Implements | Ships in `extras`? |
-| ----- | ---------- | ------------------ |
-| `LoggerClass__c` | one or more of `btcdev.Async.OnJobEnqueued`, `OnJobSucceeded`, `OnJobFailed`, `OnRetryEnqueued` | no, that one is yours to write |
-| `JobSerializerClass__c` | `btcdev.Async.JobSerializer` | yes, `AsyncJobSerializer` |
-
-A name that does not resolve degrades rather than throws: no logging, or `NotSerializable` on the
-result, plus a warning in `RetryHistory__c` naming the field. It never stops a job. See
-[Configuration Safety](/features/configuration-safety).
 
 ### 5. Assign the permission set
 
@@ -105,6 +126,19 @@ actions on the `Async Jobs` record page component. Assign it to operators only.
 record page; the viewer needs `btcdev__AsyncTimelineViewer`. See
 [Job Timeline](/features/job-timeline#who-sees-what).
 
+## Org-wide settings
+
+The package ships no `QueueableJobSetting__mdt` records. Whatever should apply to every job goes on
+a record you create:
+
+1. In Setup, open Custom Metadata Types, `Queueable Job Setting`, Manage Records, New.
+2. Set `QueueableJobName__c` to `All`. The label and the name are up to you.
+3. Fill in what should apply to every job, for example `TrackSchedules__c` = `Yes`.
+
+The record is yours, so a package upgrade leaves it alone. Keep it in source control and deploy it
+to every sandbox with the rest of your metadata. A record named after a class overrides it for that
+class, field by field.
+
 ## Feature by feature
 
 What each feature needs on a packaged install, and nothing more.
@@ -113,15 +147,15 @@ What each feature needs on a packaged install, and nothing more.
 | ------- | ----- |
 | enqueue, chain, finalizers, `retry(n)`, `backoff`, `dependsOn` | the prefix |
 | `Async.Retryable`, `Async.ChunkResettable` | the prefix |
-| `deepClone()`, `restoreStateOnRetry()` | `BaseQueueableJob` |
-| `restoreStateOnNextChunk()` | `BaseChunkJob` |
-| `LoggerClass__c` | your logger class, declared `global` |
-| `Async.requeue()` | `AsyncJobSerializer`, copied and registered |
+| `deepClone()`, `restoreStateOnRetry()` | the bridge |
+| `restoreStateOnNextChunk()` | the bridge |
+| `LoggerClass__c` | your logger class; the bridge, or `global` on the class |
+| `Async.requeue()` | the bridge |
 | batch failure records, `Async.requeueBatchFailures()`, `Async.BatchRecordLoader` | the prefix |
 | `name`, `chainName`, `linkRecord(s)`, `linkExternalRecord(s)`, `Async.linkRecord(s)`, `nextInChain()` | the prefix |
 | `TrackSchedules__c`, `AsyncSchedule__c` | the prefix; the rows come through the package's own `btcdev__AsyncLibEvent__e` trigger, so call `Test.getEventBus().deliver()` in a test before reading them |
 | `AsyncResultCleanupBatch`, scheduled or ad hoc | the prefix on the batch, `Async` and `CronBuilder`; see [AsyncResult Cleanup](/features/asyncresult-cleanup#on-a-packaged-install) |
-| the `Async Jobs` record page component | `btcdev__AsyncTimelineViewer` for card users, `btcdev__AsyncTimelineErrorDetails` to show why a job failed, `btcdev__AsyncRequeueAccess` plus `AsyncJobSerializer` for requeue |
+| the `Async Jobs` record page component | `btcdev__AsyncTimelineViewer` for card users, `btcdev__AsyncTimelineErrorDetails` to show why a job failed, `btcdev__AsyncRequeueAccess` plus the bridge for requeue |
 
 ## Writing tests against the package
 
@@ -148,7 +182,7 @@ to change if you ever switch.
 
 | Message | You skipped |
 | ------- | ----------- |
-| `deepClone() failed ... Type cannot be serialized` | step 3, `BaseQueueableJob` |
-| `LoggerClass__c names "X", which could not be resolved` | step 4, `global` on the logger |
-| `StoreJobPayload__c is Yes for "X", but the job could not be serialized` | steps 3 and 4, `AsyncJobSerializer` |
-| `JobSerializerClass__c names "X", which is not a usable btcdev.Async.JobSerializer` | step 4, `global` or the interface |
+| `deepClone() failed ... Type cannot be serialized` | step 3, the bridge |
+| `LoggerClass__c names "X", which could not be resolved` | step 3, the bridge, or `global` on the logger |
+| `StoreJobPayload__c is Yes for "X", but the job could not be serialized` | step 3, the bridge |
+| `JobSerializerClass__c names "X", which is not a usable btcdev.Async.JobSerializer` | step 4, the interface, and the bridge or `global` |

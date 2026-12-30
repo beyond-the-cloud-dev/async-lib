@@ -5,7 +5,7 @@
  * v3.2.0
  *
  * Returns null when the name does not resolve, and throws when it resolves but cannot be
- * constructed. Callers need those apart, because the first means "not declared global" and the
+ * constructed. Callers need those apart, because the first means "not reachable from here" and the
  * second means "no usable constructor", and only they know which setting to name in the message.
  **/
 public inherited sharing class GlobalClassFactory {
@@ -23,7 +23,13 @@ public inherited sharing class GlobalClassFactory {
 
     private static Object constructOrRememberFailure(String className) {
         try {
-            return Type.forName(className)?.newInstance();
+            Type resolved = Type.forName(className);
+            if (resolved != null) {
+                return resolved.newInstance();
+            }
+            return NamespaceBoundaryBridge.reaches(className)
+                ? NamespaceBoundaryBridge.newInstanceOrNullWhenUnknown(className)
+                : null;
         } catch (Exception constructorFailure) {
             instanceByClassName.put(className, null);
             throw constructorFailure;

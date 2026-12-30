@@ -123,6 +123,9 @@ public without sharing abstract class QueueableJob implements Queueable, Compara
     }
 
     public virtual QueueableJob cloneForDeepCopy() {
+        if (NamespaceBoundaryBridge.reaches(className)) {
+            return (QueueableJob) NamespaceBoundaryBridge.deepCopy(this, className);
+        }
         return (QueueableJob) JSON.deserialize(
             JSON.serialize(this),
             JobPayload.resolveType(className)
@@ -425,7 +428,9 @@ public without sharing abstract class QueueableJob implements Queueable, Compara
         } else if (cloneFailure.getMessage().contains('Type cannot be serialized')) {
             remedy =
                 'Async Lib is installed as a namespaced package, so it cannot serialize your ' +
-                'class. Extend BaseQueueableJob, or override cloneForDeepCopy() on this job. See ' +
+                'class. Deploy ' +
+                NamespaceBoundaryBridge.BRIDGE_CLASS_NAME +
+                ', extend BaseQueueableJob, or override cloneForDeepCopy() on this job. See ' +
                 QueueableManager.DOCS_URL +
                 '/explanations/deep-clone-in-packages';
         } else {

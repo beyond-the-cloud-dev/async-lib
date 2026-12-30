@@ -69,7 +69,7 @@ public inherited sharing class BatchFailureRecorder {
         for (BatchApexErrorEvent event : events) {
             AsyncResult__c failure = failureFrom(event, jobById.get(event.AsyncApexJobId));
             failures.add(failure);
-            if (createResultEnabledFor(failure.ClassName__c)) {
+            if (QueueableJobSettings.createResultEnabledFor(failure.ClassName__c)) {
                 toInsert.add(failure);
             }
         }
@@ -145,11 +145,5 @@ public inherited sharing class BatchFailureRecorder {
         return String.isBlank(job.ApexClass.NamespacePrefix)
             ? job.ApexClass.Name
             : job.ApexClass.NamespacePrefix + '.' + job.ApexClass.Name;
-    }
-
-    private static Boolean createResultEnabledFor(String className) {
-        Map<String, QueueableJobSetting__mdt> settings = QueueableJobSettings.jobSettingByName;
-        return settings.get(QueueableManager.QUEUEABLE_JOB_SETTING_ALL)?.CreateResult__c == true ||
-            settings.get(className)?.CreateResult__c == true;
     }
 }

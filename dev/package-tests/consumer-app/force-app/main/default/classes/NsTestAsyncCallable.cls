@@ -78,6 +78,27 @@ public class NsTestAsyncCallable {
     }
 
     @IsTest
+    static void shouldReportTheOrgWideSwitches() {
+        btcdev.AsyncMock.jobSettings(
+            new List<btcdev__QueueableJobSetting__mdt>{
+                new btcdev__QueueableJobSetting__mdt(
+                    btcdev__QueueableJobName__c = 'All',
+                    btcdev__TrackSchedules__c = 'Yes',
+                    btcdev__CreateResult__c = true
+                )
+            }
+        );
+
+        Map<String, Object> settings = (Map<String, Object>) JSON.deserializeUntyped(
+            (String) asyncCallable().call('settings', null)
+        );
+
+        System.assertEquals(true, settings.get('trackSchedules'));
+        System.assertEquals(true, settings.get('createResult'));
+        System.assertEquals(false, settings.get('trackJobProgress'));
+    }
+
+    @IsTest
     static void shouldRequeueWithoutACompileReferenceToTheNamespace() {
         btcdev.AsyncMock.jobSettings(
             new List<btcdev__QueueableJobSetting__mdt>{
@@ -117,7 +138,8 @@ public class NsTestAsyncCallable {
         try {
             asyncCallable().call('notAnAction', null);
         } catch (IllegalArgumentException ex) {
-            thrown = ex.getMessage().contains('cleanup, cleanupPreview, describe, requeue');
+            thrown = ex.getMessage()
+                .contains('cleanup, cleanupPreview, describe, requeue, settings');
         }
         System.assert(thrown, 'The message lists the supported actions.');
     }

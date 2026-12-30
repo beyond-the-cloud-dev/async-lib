@@ -97,6 +97,10 @@ JSON cannot cross a namespace boundary in either direction. Async Lib can neithe
 nor rebuild it from inside its own namespace, regardless of whether your class is `public` or
 `global`. Both halves have to run in your code.
 
+With [the bridge](/introduction/packaged-install#_3-deploy-the-bridge-once) deployed that is
+already the case and there is nothing to register. The serializer below is for installs without it,
+or for a job that needs its own format.
+
 :::
 
 The class is ready to copy from

@@ -40,7 +40,7 @@ What this install is and what it can do. No arguments.
 ```json
 {
   "version": "3.3.0",
-  "actions": ["cleanup", "cleanupPreview", "describe", "requeue"],
+  "actions": ["cleanup", "cleanupPreview", "describe", "requeue", "settings"],
   "namespace": "btcdev",
   "objects": {
     "AsyncResult__c": "btcdev__AsyncResult__c",
@@ -64,6 +64,17 @@ What this install is and what it can do. No arguments.
 | `namespace` | `btcdev`, empty on a source deploy, or the org's own namespace |
 | `objects` | the API name of each object in this install, to build dynamic SOQL with |
 | `schedulerClasses` | the Async Lib classes a `CronTrigger` can run, and what each one starts: a queueable, a chunk run, a batch, or a chain past the 50-job limit. What is inside is in [`AsyncSchedule__c`](/api/schedulable#asyncschedule-c) |
+
+### settings
+
+The org-wide switches as Async Lib resolves them, so the caller does not have to copy the rules. No
+arguments. The values come from the `All` record of `QueueableJobSetting__mdt`, and all three are
+`false` when the org has no such record. A record of one class can still say otherwise for that
+class.
+
+```json
+{ "trackSchedules": true, "createResult": true, "trackJobProgress": false }
+```
 
 ### requeue
 

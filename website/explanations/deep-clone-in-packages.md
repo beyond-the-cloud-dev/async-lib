@@ -4,6 +4,14 @@ outline: deep
 
 # Deep Clone in Packages
 
+::: tip Since 3.3.0 there is a shorter way
+
+Deploy [the bridge](/introduction/packaged-install#_3-deploy-the-bridge-once) once and
+`.deepClone()` works for every job with no base class. This page explains the boundary and the
+base class, which still works and is what you use without the bridge.
+
+:::
+
 ## TL;DR
 
 When Async Lib is installed as a **namespaced package** (`btcdev`), `.deepClone()` needs one

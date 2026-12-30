@@ -20,11 +20,12 @@ global class AsyncJobLogger implements Async.OnJobFailed {
 Then set `LoggerClass__c` to `AsyncJobLogger` on the `All` record of
 `QueueableJobSetting__mdt`. That is the whole setup.
 
-::: warning The class must be `global`
+::: warning On a packaged install the class must be reachable
 
 Async Lib resolves your class by name from inside its own namespace, and `Type.forName` only
 reaches a subscriber class declared `global`. A `public` class resolves to null and nothing is
-logged.
+logged, unless you deployed
+[the bridge](/introduction/packaged-install#_3-deploy-the-bridge-once): then `public` is enough.
 
 Only the **class** needs `global`. The methods stay `public`.
 

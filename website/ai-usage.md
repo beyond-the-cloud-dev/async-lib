@@ -35,7 +35,7 @@ Names below are for a source deploy. On a packaged install prefix every class wi
 | `Async.getCurrentQueueableChainState()` | `Async.QueueableChainState` | every job in the chain and what runs next |
 | `Async.getQueueableChainSchedulableId()` | `Id` | the scheduled job id when the chain started through the 50-job overflow path |
 | `Async.Backoff.fixed(m)` / `.exponential(m)` / `.exponentialWithJitter(m)` | `Backoff` | the same three as `Backoff.*`, safe to call inside a `QueueableJob` subclass |
-| `((Callable) Type.forName(namespace, 'AsyncCallable').newInstance()).call(action, args)` | JSON `String` | only for code that cannot compile against Async Lib (another package, tooling): `describe` (version, actions, namespace, object names, scheduler classes), `requeue` (`resultIds`), `cleanupPreview` and `cleanup` (`failedOlderThanDays`, `othersOlderThanDays`, `scopeSize` for `cleanup`); see [AsyncCallable](/api/callable) |
+| `((Callable) Type.forName(namespace, 'AsyncCallable').newInstance()).call(action, args)` | JSON `String` | only for code that cannot compile against Async Lib (another package, tooling): `describe` (version, actions, namespace, object names, scheduler classes), `settings` (the org-wide `trackSchedules`, `createResult`, `trackJobProgress` as Async Lib resolves them), `requeue` (`resultIds`), `cleanupPreview` and `cleanup` (`failedOlderThanDays`, `othersOlderThanDays`, `scopeSize` for `cleanup`); see [AsyncCallable](/api/callable) |
 
 ## Builders
 
@@ -147,11 +147,11 @@ public class ImportJob extends QueueableJob {
 | `void work(List<SObject> page)` | `ChunkJob` | always; one page of the run |
 | `Boolean isRetryable(Exception ex)` | `QueueableJob` | veto a retry for a specific exception; default `true` |
 | `void onFinalFailure(Async.FailureContext ctx)` | `QueueableJob` | once, after the last attempt fails |
-| `QueueableJob cloneForDeepCopy()` | `QueueableJob` | packaged installs only; see `extras/BaseQueueableJob` |
+| `QueueableJob cloneForDeepCopy()` | `QueueableJob` | packaged installs without the bridge; see `extras/BaseQueueableJob` |
 | `void resetBeforeRetry(Integer attempt)` | `implements Async.Retryable` | clear state before a retry; required by `retry(n)` unless `restoreStateOnRetry()` |
 | `void resetBeforeNextChunk(Integer pageNumber)` | `implements Async.ChunkResettable` | clear state before the next page; required by every `ChunkJob` unless `restoreStateOnNextChunk()` |
 | `onJobEnqueued` / `onJobSucceeded` / `onJobFailed` / `onRetryEnqueued` | `implements Async.OnJobEnqueued` etc. | lifecycle events, on the job or on a class registered in `LoggerClass__c` |
-| `serialize(QueueableJob)` / `deserialize(String className, String payload)` | `implements Async.JobSerializer` | packaged installs using `requeue()`; see `extras/AsyncJobSerializer` |
+| `serialize(QueueableJob)` / `deserialize(String className, String payload)` | `implements Async.JobSerializer` | packaged installs using `requeue()` without the bridge; see `extras/AsyncJobSerializer` |
 | `List<SObject> load(Set<Id> failedRecordIds)` | `implements Async.BatchRecordLoader` | passed to `requeueBatchFailures` when a field list cannot reload the failed records |
 | nothing | `implements Database.RaisesPlatformEvents`, on a `Database.Batchable` | standard marker; makes Async Lib record and log every failed scope of that batch |
 
@@ -172,7 +172,8 @@ between. Each question has two valid answers. Give exactly one. Give neither and
   fields, and for one that accumulates on purpose, such as a running total across pages.
 - A plain `QueueableJob` without `retry(n)` answers nothing.
 - When writing a new job, default to the interface. The builder calls take a deep copy, which on
-  a packaged install needs `extras/BaseQueueableJob` or `BaseChunkJob`. The interfaces need nothing.
+  a packaged install needs `extras/ApexFluentlyNamespaceBoundaryBridge` deployed once. The
+  interfaces need nothing.
 
 Base classes: `QueueableJob.Finalizer` for a job attached with `attachFinalizer()`. Callouts are a
 marker, `implements Database.AllowsCallouts`, on any of them.
@@ -199,7 +200,9 @@ Inside `work()` of a `ChunkJob`, `getRun()` gives `currentPageNumber()`, `hasRem
 ## Configuration: `QueueableJobSetting__mdt`
 
 One record named `All` applies to every job; a record whose `QueueableJobName__c` is a class name
-applies to that job. Wrong values degrade and record why, they never stop a job.
+applies to that job. Neither ships with the library: create `All` yourself, so an upgrade or a
+redeploy never touches it. A blank field on a class record follows `All`. Wrong values degrade and
+record why, they never stop a job.
 
 | Field | Type | Effect |
 | ----- | ---- | ------ |
@@ -209,9 +212,9 @@ applies to that job. Wrong values degrade and record why, they never stop a job.
 | `BackoffStrategy__c` | Text | `FIXED`, `EXPONENTIAL`, `EXPONENTIAL_JITTER` |
 | `BackoffBaseMinutes__c` | Number | base for the strategy |
 | `RetryableExceptions__c` | Text | comma-separated exception type names |
-| `LoggerClass__c` | Text | a `global` class implementing the lifecycle interfaces; batch failures arrive on `OnJobFailed`, at most 50 per transaction, so keep it to about 3 DML per call |
+| `LoggerClass__c` | Text | a class implementing the lifecycle interfaces, `global` on a packaged install without the bridge; batch failures arrive on `OnJobFailed`, at most 50 per transaction, so keep it to about 3 DML per call |
 | `StoreJobPayload__c` | Picklist `Yes`/`No` | store a snapshot for `requeue()`; `No` on a job beats `Yes` on `All` |
-| `JobSerializerClass__c` | Text | a `global` `Async.JobSerializer`, packaged installs only |
+| `JobSerializerClass__c` | Text | an `Async.JobSerializer`, only for packaged installs without the bridge, where it has to be `global` |
 | `TrackJobProgress__c` | Picklist `Yes`/`No` | write the row at enqueue as `ENQUEUED` and update it in place, with `StartedAt__c` / `FinishedAt__c`; implies a row for every outcome; `No` on a job beats `Yes` on `All` |
 | `TrackSchedules__c` | Picklist `Yes`/`No` | write an `AsyncSchedule__c` row for every scheduled job; off by default; blank on a job record follows `All`; `No` on a job beats `Yes` on `All`; when off, `schedule()` writes nothing |
 | `MaxRecordLinks__c` | Number | links stored per job through `linkRecord(s)` and `linkExternalRecord(s)`, on the builder or inside `work()`; blank is 5000, which is also the ceiling |
@@ -468,8 +471,10 @@ Things that read as bugs and are not, and things agents get wrong on the first t
 - **`Invalid conversion from runtime type ... to Datetime` in the debug log is expected.** The
   framework throws and catches it once per job to read the class name.
   [Expected Exceptions](/explanations/expected-exceptions-in-debug-logs).
-- **`deepClone()` and `restoreStateOn*()` need a base class on a packaged install.** Copy
-  `extras/BaseQueueableJob` and `BaseChunkJob`. Source deploys need nothing.
+- **`deepClone()`, `restoreStateOn*()` and `requeue()` need the bridge on a packaged install.**
+  Deploy `extras/ApexFluentlyNamespaceBoundaryBridge` once, unchanged. Without it: extend
+  `extras/BaseQueueableJob` or `BaseChunkJob` and register `extras/AsyncJobSerializer`. Source
+  deploys need nothing.
   [Deep Clone in Packages](/explanations/deep-clone-in-packages).
 - **Inside a `QueueableJob` subclass write `Async.Backoff.exponential(1)`, not `Backoff.exponential(1)`.**
   The inherited `backoff` field shadows the type there.
@@ -511,8 +516,9 @@ Things that read as bugs and are not, and things agents get wrong on the first t
 - **`requeue()` replays data, not intent.** The payload is the job as it was enqueued, rebuilt by
   the class as it is now. If the fix renamed a field or changed what one means, enqueue fresh.
   [Requeue](/features/requeue).
-- **Anything registered by name in Custom Metadata is `global` on a packaged install.**
-  `LoggerClass__c`, `JobSerializerClass__c`. Class only, methods stay `public`.
+- **A class registered by name in Custom Metadata is `global` on a packaged install without the
+  bridge.** `LoggerClass__c`, `JobSerializerClass__c`. Class only, methods stay `public`. With the
+  bridge deployed `public` is enough.
 - **A `ChunkJob` is not a batch.** One page per transaction, in sequence, inside the chain, with
   retry and dependencies. `Async.batchable(...)` is a plain `Database.Batchable` with a fluent
   wrapper. [Chunk](/api/chunk).

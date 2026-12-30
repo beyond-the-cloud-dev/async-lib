@@ -11,7 +11,7 @@
 
 ## Settings in custom metadata
 
-`QueueableJobSetting__mdt` changes how jobs behave without a code change. The record whose `QueueableJobName__c` is `All` applies to every job. A record named after a class applies to that class.
+`QueueableJobSetting__mdt` changes how jobs behave without a code change. The record whose `QueueableJobName__c` is `All` applies to every job. A record named after a class applies to that class. The library ships neither: the org creates `All` itself, so an upgrade never resets it.
 
 | Field | Effect |
 |---|---|
@@ -91,13 +91,13 @@ Set `LoggerClass__c` to `AsyncJobLogger` on the `All` record. The other interfac
 
 ## Packaged install
 
-The `btcdev` package can't serialize your classes or find them by name unless they are `global`, so some features need a class in your own code. Copy it from [`extras/classes`](https://github.com/beyond-the-cloud-dev/async-lib/tree/main/extras/classes).
+The `btcdev` package can't serialize your classes or find a `public` one by name, so some features need a class in your own code. Deploy `ApexFluentlyNamespaceBoundaryBridge` from [`extras/classes`](https://github.com/beyond-the-cloud-dev/async-lib/tree/main/extras/classes) once, unchanged. It is `global` and has a `query` action that can run SOQL in system mode, so tell the user what it is. Without it, the old way still works: `BaseQueueableJob`, `BaseChunkJob`, `AsyncJobSerializer` and a `global` logger.
 
 | Feature | What it needs |
 |---|---|
 | Enqueue, chains, finalizers, retry, backoff, `dependsOn`, `Async.Retryable`, `Async.ChunkResettable` | Only the `btcdev.` prefix |
-| `deepClone()`, `restoreStateOnRetry()` | The job extends `BaseQueueableJob` |
-| `restoreStateOnNextChunk()` | The job extends `BaseChunkJob` |
-| `Async.requeue(...)` | `AsyncJobSerializer`, named in `JobSerializerClass__c` |
-| `LoggerClass__c` | The logger class is `global`, its methods stay `public` |
+| `deepClone()`, `restoreStateOnRetry()` | The bridge |
+| `restoreStateOnNextChunk()` | The bridge |
+| `Async.requeue(...)` | The bridge, `JobSerializerClass__c` empty |
+| `LoggerClass__c` | The bridge, then the logger can be `public`; without it the class is `global` |
 | `TrackSchedules__c`, `AsyncSchedule__c` | Only the prefix |

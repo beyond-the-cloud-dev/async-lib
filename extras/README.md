@@ -3,17 +3,32 @@
 Classes that are **not** part of the Async Lib package. They belong in your own org, in your own
 namespace, which is exactly why they cannot ship inside the package.
 
-Copy what you need. Rename anything to suit your project.
+Copy what you need. Rename anything to suit your project, except the bridge.
 
 | File | Needed for |
 | ---- | ---------- |
-| `BaseQueueableJob`, `BaseChunkJob` | `deepClone()`, `restoreStateOnRetry()`, `restoreStateOnNextChunk()` |
-| `AsyncJobSerializer` | `Async.requeue()` |
+| `ApexFluentlyNamespaceBoundaryBridge` | everything below, in one class. Deploy it unchanged, do not rename it |
+| `BaseQueueableJob`, `BaseChunkJob` | `deepClone()`, `restoreStateOnRetry()`, `restoreStateOnNextChunk()`, only without the bridge |
+| `AsyncJobSerializer` | `Async.requeue()`, only without the bridge |
 
 All of them exist for one reason: JSON cannot cross a namespace boundary, so the conversion has to
 run in your namespace. See
 [Installing as a Package](https://async.beyondthecloud.dev/introduction/packaged-install) for the
 full checklist.
+
+## `ApexFluentlyNamespaceBoundaryBridge`
+
+One generic class shared by Async Lib, SOQL Lib and Apex Fluently. Its source of truth is the Apex
+Fluently repository, and this copy is identical. Async Lib finds it by name, so keep the name.
+
+With it deployed, `deepClone()`, `restoreStateOnRetry()`, `restoreStateOnNextChunk()` and
+`Async.requeue()` work for any job, and a class named in `LoggerClass__c` can be `public`. You do
+not need the other classes in this folder.
+
+Know what it is before you deploy it. The class is `global`, so any Apex in the org can call it,
+other installed packages included. Besides copying, serializing and creating classes it has a
+`query` action that runs the SOQL it is given, in system mode and without sharing when the caller
+asks for that. Async Lib never calls `query`.
 
 ## `BaseQueueableJob`
 

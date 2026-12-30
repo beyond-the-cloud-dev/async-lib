@@ -20,7 +20,7 @@ If you installed the [unlocked package](/introduction/packaged-install), this pa
 | Objects | `AsyncResult__c`, `AsyncResultLink__c` and `AsyncSchedule__c`, with their fields and page layouts |
 | Platform event | `AsyncLibEvent__e`, internal: it carries record writes out of your transaction |
 | Triggers | `AsyncBatchFailureTrigger` on `BatchApexErrorEvent`, `AsyncLibEventTrigger` on `AsyncLibEvent__e` |
-| Custom Metadata | `QueueableJobSetting__mdt`, its layout, and one record named `All` |
+| Custom Metadata | `QueueableJobSetting__mdt` and its layout. No records: you create them |
 | Permission sets | `AsyncResultAccess`, `AsyncTimelineViewer`, `AsyncTimelineErrorDetails`, `AsyncRequeueAccess` |
 
 All of it `public`, in your default namespace: `Async.queueable(...)`, `extends QueueableJob`,
@@ -79,34 +79,14 @@ the jobs first and schedule them again after the deploy.
 
 :::
 
-::: warning A redeploy sets `IsDisabled__c` on `All` back to off
-
-The repository holds one `QueueableJobSetting__mdt` record, `All`, and it sets `IsDisabled__c` to
-`false`. If you turned it on to stop all queueable and chunk jobs, a redeploy lets them run again.
-
-Everything else you set on `All` is kept: `CreateResult__c`, `MaxRetries__c`, `LoggerClass__c`,
-`StoreJobPayload__c`, `TrackSchedules__c`. The file does not contain them, and Salesforce leaves
-fields that are not in the file alone. The per-job records you created yourself are not in the
-repository and are not touched.
-
-To keep your jobs disabled, remove the file before you deploy:
-
-```bash
-rm force-app/main/default/customMetadata/QueueableJobSetting.All.md-meta.xml
-sf project deploy start --source-dir force-app --target-org your-org
-```
-
-The deploy button always includes the file, so use the CLI in that case.
-
-:::
-
 ## After the deploy
 
 1. Assign `AsyncResultAccess` to whoever should read `AsyncResult__c` in the UI or in reports, and
    `AsyncTimelineViewer` to whoever only needs the `Async Jobs` record page card. The framework
    writes those records in system context and does not need either.
-2. Open `QueueableJobSetting__mdt` and decide what `All` should say. Nothing is on by default: no
-   result rows, no retry, no logger, no payload storage. See
+2. Open `QueueableJobSetting__mdt`, create a record with `QueueableJobName__c` = `All` and decide
+   what it should say. Without it nothing is on: no result rows, no retry, no logger, no payload
+   storage. The repository holds no settings records, so a redeploy never changes yours. See
    [Configuration Safety](/features/configuration-safety) for what a wrong value does.
 3. Write your first job. [Getting Started](/getting-started).
 
@@ -116,9 +96,9 @@ The code changes are mechanical, and [Installing as a Package](/introduction/pac
 the checklist. In short:
 
 - every class reference gains `btcdev.`, every object and field gains `btcdev__`
-- any class registered in `LoggerClass__c` or `JobSerializerClass__c` becomes `global`. Keep them
-  `public` until then, like any other class of yours; a source deploy has no boundary for `global`
-  to cross
+- deploy `ApexFluentlyNamespaceBoundaryBridge` once, or make any class registered in
+  `LoggerClass__c` or `JobSerializerClass__c` `global`. Keep them `public` until then, like any
+  other class of yours; a source deploy has no boundary to cross
 - the features that copy or store a job start needing the
   [`extras`](https://github.com/beyond-the-cloud-dev/async-lib/tree/main/extras) base classes
 

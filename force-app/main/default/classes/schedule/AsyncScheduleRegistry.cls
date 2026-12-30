@@ -110,10 +110,10 @@ public without sharing class AsyncScheduleRegistry {
     }
 
     private static Boolean isTracked(AsyncSchedule__c row) {
-        return QueueableManager.settingFor(
-                row.ClassName__c,
-                QueueableJobSetting__mdt.TrackSchedules__c
-            ) == 'Yes';
+        return QueueableJobSettings.isSwitchedOn(
+            row.ClassName__c,
+            QueueableJobSetting__mdt.TrackSchedules__c
+        );
     }
 
     private static AsyncSchedule__c scheduleRowOf(Schedulable scheduleJob) {

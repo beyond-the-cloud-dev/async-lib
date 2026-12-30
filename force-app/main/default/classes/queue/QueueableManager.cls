@@ -54,7 +54,9 @@ public inherited sharing class QueueableManager {
     public static final String WARNING_MAX_RETRIES_EXCEEDS_CAP = 'QueueableJobSetting__mdt.MaxRetries__c is {0} for "{1}", above the framework cap of {2}, so it was clamped to {2}.';
     public static final String DOCS_URL_LOGGING = DOCS_URL + '/features/logging';
     public static final String WARNING_LOGGER_NOT_FOUND =
-        'QueueableJobSetting__mdt.LoggerClass__c names "{0}", which could not be resolved, so no events were logged. Async Lib can only reach a class declared global. Change it to "global class {0}" and make sure the name is spelled exactly as the class. See ' +
+        'QueueableJobSetting__mdt.LoggerClass__c names "{0}", which could not be resolved, so no events were logged. Make sure the name is spelled exactly as the class. On a packaged install Async Lib reaches a public class only through ' +
+        NamespaceBoundaryBridge.BRIDGE_CLASS_NAME +
+        ', so deploy that class once or change the logger to "global class {0}". See ' +
         DOCS_URL_LOGGING;
     public static final String WARNING_LOGGER_NOT_USABLE =
         'QueueableJobSetting__mdt.LoggerClass__c names "{0}", which could not be constructed, so no events were logged: {1}. The class needs a public no-argument constructor. See ' +
@@ -62,10 +64,14 @@ public inherited sharing class QueueableManager {
     public static final String WARNING_LOGGER_THREW = 'An Async Lib event listener threw {0}: {1}. The job was not affected. {2}';
     public static final String DOCS_URL_REQUEUE = DOCS_URL + '/features/requeue';
     public static final String WARNING_PAYLOAD_NOT_CAPTURED =
-        'QueueableJobSetting__mdt.StoreJobPayload__c is Yes for "{0}", but the job could not be serialized, so it cannot be requeued: {1}. On a packaged install this is usually a missing JobSerializerClass__c, because JSON cannot cross a namespace boundary. Otherwise the job holds a field JSON cannot write, such as an interface or an abstract type. See ' +
+        'QueueableJobSetting__mdt.StoreJobPayload__c is Yes for "{0}", but the job could not be serialized, so it cannot be requeued: {1}. On a packaged install JSON cannot cross a namespace boundary, so deploy ' +
+        NamespaceBoundaryBridge.BRIDGE_CLASS_NAME +
+        ' once or name a serializer in JobSerializerClass__c. Otherwise the job holds a field JSON cannot write, such as an interface or an abstract type. See ' +
         DOCS_URL_REQUEUE;
     public static final String ERROR_MESSAGE_SERIALIZER_NOT_USABLE =
-        'QueueableJobSetting__mdt.JobSerializerClass__c names "{0}", which is not a usable {1}Async.JobSerializer. Async Lib can only reach a class declared global, and it has to implement that interface. See ' +
+        'QueueableJobSetting__mdt.JobSerializerClass__c names "{0}", which is not a usable {1}Async.JobSerializer. It has to implement that interface. On a packaged install Async Lib reaches a public class only through ' +
+        NamespaceBoundaryBridge.BRIDGE_CLASS_NAME +
+        ', so deploy that class once or declare the serializer global. See ' +
         DOCS_URL_REQUEUE;
     public static final String ERROR_MESSAGE_REQUEUE_BUDGET_EXCEEDED = 'Requeuing these {2} results needs {0} characters of payload, above the limit of {1}. Split the ids into smaller batches. Order by PayloadSize__c to see which results are the heavy ones.';
     public static final String REQUEUE_SKIPPED_NO_RECORD = 'No AsyncResult__c record with this id is visible to you. The id may be wrong, the record may have been deleted by AsyncResultCleanupBatch, or you may not have access to AsyncResult__c records.';
@@ -369,7 +375,10 @@ public inherited sharing class QueueableManager {
     }
 
     public static Boolean trackProgressEnabledFor(QueueableJob job) {
-        return settingFor(job.className, QueueableJobSetting__mdt.TrackJobProgress__c) == 'Yes';
+        return QueueableJobSettings.isSwitchedOn(
+            job.className,
+            QueueableJobSetting__mdt.TrackJobProgress__c
+        );
     }
 
     public static Integer maxRecordLinksFor(QueueableJob job) {
@@ -397,17 +406,11 @@ public inherited sharing class QueueableManager {
     }
 
     private static Decimal numericSettingFor(String jobClassName, SObjectField field) {
-        Map<String, QueueableJobSetting__mdt> settings = QueueableJobSettings.jobSettingByName;
-        Decimal jobSpecific = (Decimal) settings.get(jobClassName)?.get(field);
-        return jobSpecific ?? (Decimal) settings.get(QUEUEABLE_JOB_SETTING_ALL)?.get(field);
+        return (Decimal) QueueableJobSettings.valueFor(jobClassName, field);
     }
 
     public static String settingFor(String jobClassName, SObjectField field) {
-        Map<String, QueueableJobSetting__mdt> settings = QueueableJobSettings.jobSettingByName;
-        String jobSpecific = (String) settings.get(jobClassName)?.get(field);
-        return String.isNotBlank(jobSpecific)
-            ? jobSpecific
-            : (String) settings.get(QUEUEABLE_JOB_SETTING_ALL)?.get(field);
+        return (String) QueueableJobSettings.valueFor(jobClassName, field);
     }
 
     public static Async.Dependency firstUnsatisfiedDependency(

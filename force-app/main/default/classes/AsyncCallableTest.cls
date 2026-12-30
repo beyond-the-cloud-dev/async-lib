@@ -18,7 +18,7 @@ private class AsyncCallableTest {
 
         Assert.isTrue(Pattern.matches('\\d+\\.\\d+\\.\\d+', (String) description.get('version')));
         Assert.areEqual(
-            new List<Object>{ 'cleanup', 'cleanupPreview', 'describe', 'requeue' },
+            new List<Object>{ 'cleanup', 'cleanupPreview', 'describe', 'requeue', 'settings' },
             description.get('actions')
         );
         String prefix = AsyncResult__c.SObjectType.getDescribe()
@@ -33,6 +33,49 @@ private class AsyncCallableTest {
             prefix + 'QueueableJobSetting__mdt',
             objects.get('QueueableJobSetting__mdt')
         );
+    }
+
+    @IsTest
+    private static void shouldReportEverySwitchOffWhenNothingIsConfigured() {
+        AsyncMock.jobSettings(new List<QueueableJobSetting__mdt>());
+
+        Map<String, Object> settings = effectiveSettings();
+
+        Assert.areEqual(false, settings.get('trackSchedules'));
+        Assert.areEqual(false, settings.get('createResult'));
+        Assert.areEqual(false, settings.get('trackJobProgress'));
+    }
+
+    @IsTest
+    private static void shouldReportTheSwitchesOfTheRecordOfAllJobs() {
+        AsyncMock.jobSettings(
+            new List<QueueableJobSetting__mdt>{
+                new QueueableJobSetting__mdt(
+                    QueueableJobName__c = QueueableManager.QUEUEABLE_JOB_SETTING_ALL,
+                    TrackSchedules__c = 'Yes',
+                    TrackJobProgress__c = 'Yes',
+                    CreateResult__c = true
+                )
+            }
+        );
+
+        Map<String, Object> settings = effectiveSettings();
+
+        Assert.areEqual(true, settings.get('trackSchedules'));
+        Assert.areEqual(true, settings.get('createResult'));
+        Assert.areEqual(true, settings.get('trackJobProgress'));
+    }
+
+    @IsTest
+    private static void shouldIgnoreArgumentsOfTheSettingsAction() {
+        AsyncMock.jobSettings(new List<QueueableJobSetting__mdt>());
+
+        Map<String, Object> settings = (Map<String, Object>) JSON.deserializeUntyped(
+            (String) callable()
+                .call('settings', new Map<String, Object>{ 'trackSchedules' => true })
+        );
+
+        Assert.areEqual(false, settings.get('trackSchedules'));
     }
 
     @IsTest
@@ -203,7 +246,10 @@ private class AsyncCallableTest {
         Assert.areEqual(
             String.format(
                 QueueableManager.ERROR_MESSAGE_CALLABLE_UNKNOWN_ACTION,
-                new List<String>{ 'abortEverything', 'cleanup, cleanupPreview, describe, requeue' }
+                new List<String>{
+                    'abortEverything',
+                    'cleanup, cleanupPreview, describe, requeue, settings'
+                }
             ),
             message
         );
@@ -243,6 +289,12 @@ private class AsyncCallableTest {
         Assert.isTrue(
             message.startsWith('AsyncCallable action "requeue" could not read its arguments: '),
             message
+        );
+    }
+
+    private static Map<String, Object> effectiveSettings() {
+        return (Map<String, Object>) JSON.deserializeUntyped(
+            (String) callable().call('settings', null)
         );
     }
 

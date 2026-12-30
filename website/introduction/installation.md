@@ -44,4 +44,4 @@ sf project deploy start --source-dir force-app --target-org your-org
 ```
 
 Then follow [Deploying the Source](/introduction/source-deploy): deploying a tag rather than
-`main`, production test levels, vendoring, and what a redeploy does to your `All` record.
+`main`, production test levels and vendoring.

@@ -44,7 +44,7 @@ global with sharing class ApexFluentlyNamespaceBoundaryBridge implements Callabl
                 );
             }
             when 'newInstance' {
-                return Type.forName((String) args.get('className')).newInstance();
+                return Type.forName((String) args.get('className'))?.newInstance();
             }
         }
         throw new IllegalArgumentException(

@@ -63,13 +63,7 @@ public inherited sharing class NamespaceBoundaryBridge {
         );
     }
 
-    public static Object newInstanceOrNullWhenUnknown(String className) {
-        try {
-            return bridge.call('newInstance', new Map<String, Object>{ 'className' => className });
-        } catch (NullPointerException unknownClass) {
-            // The bridge runs Type.forName(className).newInstance(), so a name it cannot resolve
-            // surfaces as this exception.
-            return null;
-        }
+    public static Object newInstance(String className) {
+        return bridge.call('newInstance', new Map<String, Object>{ 'className' => className });
     }
 }

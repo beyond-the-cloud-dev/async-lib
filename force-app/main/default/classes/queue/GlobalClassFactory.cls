@@ -28,7 +28,7 @@ public inherited sharing class GlobalClassFactory {
                 return resolved.newInstance();
             }
             return NamespaceBoundaryBridge.reaches(className)
-                ? NamespaceBoundaryBridge.newInstanceOrNullWhenUnknown(className)
+                ? NamespaceBoundaryBridge.newInstance(className)
                 : null;
         } catch (Exception constructorFailure) {
             instanceByClassName.put(className, null);

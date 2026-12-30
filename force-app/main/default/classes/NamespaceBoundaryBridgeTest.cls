@@ -11,6 +11,7 @@
 @IsTest
 private class NamespaceBoundaryBridgeTest {
     private static final String UNRESOLVABLE_CLASS_NAME = 'ClassOnlyTheSubscriberCanSee';
+    private static final String CLASS_WITH_A_FAILING_CONSTRUCTOR = 'ClassWhoseConstructorThrows';
     private static final String SERIALIZER_MARK = 'marked:';
 
     @IsTest
@@ -106,6 +107,18 @@ private class NamespaceBoundaryBridgeTest {
         Assert.isNull(GlobalClassFactory.newInstance(UNRESOLVABLE_CLASS_NAME));
     }
 
+    @IsTest
+    private static void shouldReportAConstructorThatFailsBehindTheBridge() {
+        deployBridge();
+
+        try {
+            GlobalClassFactory.newInstance(CLASS_WITH_A_FAILING_CONSTRUCTOR);
+            Assert.fail('A constructor that throws is not the same as a class that is missing');
+        } catch (NullPointerException constructorFailure) {
+            Assert.isNotNull(constructorFailure);
+        }
+    }
+
     private static RecordingBridge deployBridge() {
         RecordingBridge bridge = new RecordingBridge();
         NamespaceBoundaryBridge.bridge = bridge;
@@ -135,11 +148,11 @@ private class NamespaceBoundaryBridgeTest {
                     );
                 }
                 when else {
-                    Object instance = instanceByClassName.get((String) args.get('className'));
-                    if (instance == null) {
+                    String className = (String) args.get('className');
+                    if (className == CLASS_WITH_A_FAILING_CONSTRUCTOR) {
                         throw new NullPointerException();
                     }
-                    return instance;
+                    return instanceByClassName.get(className);
                 }
             }
         }

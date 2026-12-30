@@ -234,6 +234,28 @@ public class NsTestBridge {
     }
 
     @IsTest
+    static void shouldSayThatALoggerNameWithATypoCouldNotBeResolved() {
+        btcdev.AsyncMock.jobSettings(
+            new List<btcdev__QueueableJobSetting__mdt>{
+                new btcdev__QueueableJobSetting__mdt(
+                    btcdev__QueueableJobName__c = 'All',
+                    btcdev__CreateResult__c = true,
+                    btcdev__LoggerClass__c = 'NsBridgePublicLoger'
+                )
+            }
+        );
+
+        Test.startTest();
+        btcdev.Async.queueable(new LoggedJob()).enqueue();
+        Test.stopTest();
+
+        System.assertEquals(1, countOf('NS-BRIDGE-LOGGED-WORK'), 'The job must still run');
+        String warning = [SELECT btcdev__RetryHistory__c FROM btcdev__AsyncResult__c LIMIT 1]
+        .btcdev__RetryHistory__c;
+        System.assert(warning.contains('could not be resolved'), warning);
+    }
+
+    @IsTest
     static void shouldKeepTheCopyLogicOfAJobThatOverridesIt() {
         SelfCopyingJob job = new SelfCopyingJob();
         job.deepClone = true;

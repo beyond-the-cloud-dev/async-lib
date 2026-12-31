@@ -32,10 +32,10 @@ global with sharing class ApexFluentlyNamespaceBoundaryBridge implements Callabl
                 return JSON.serialize(args.get('value'));
             }
             when 'deserialize' {
-                return JSON.deserialize(
-                    (String) args.get('payload'),
-                    Type.forName((String) args.get('className'))
-                );
+                Type target = Type.forName((String) args.get('className'));
+                return target == null
+                    ? null
+                    : JSON.deserialize((String) args.get('payload'), target);
             }
             when 'deepCopy' {
                 return JSON.deserialize(

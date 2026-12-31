@@ -215,6 +215,24 @@ public class NsTestBridge {
     }
 
     @IsTest
+    static void shouldNameAStoredClassThatNoLongerExists() {
+        String deletedClassName = 'NsBridgeJobThatWasDeleted';
+        btcdev__AsyncResult__c orphan = new btcdev__AsyncResult__c(
+            btcdev__ClassName__c = deletedClassName,
+            btcdev__Status__c = 'FAILED',
+            btcdev__JobPayload__c = '{}',
+            btcdev__PayloadSize__c = 2,
+            btcdev__RequeueStatus__c = 'Stored'
+        );
+        insert orphan;
+
+        btcdev.Async.RequeueSummary summary = btcdev.Async.requeue(orphan.Id);
+
+        String skipReason = summary.skipReasonByResultId.get(orphan.Id);
+        System.assert(skipReason.contains(deletedClassName), skipReason);
+    }
+
+    @IsTest
     static void shouldReachAPublicLoggerNamedInSettings() {
         btcdev.AsyncMock.jobSettings(
             new List<btcdev__QueueableJobSetting__mdt>{

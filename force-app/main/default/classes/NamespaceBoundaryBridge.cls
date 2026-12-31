@@ -11,6 +11,8 @@ public inherited sharing class NamespaceBoundaryBridge {
     public static final String BRIDGE_CLASS_NAME = 'ApexFluentlyNamespaceBoundaryBridge';
 
     private static Boolean lookedForTheBridge = false;
+    @TestVisible
+    private static String libraryClassPrefix = QueueableManager.API_PREFIX;
 
     @TestVisible
     private static Callable bridge {
@@ -41,8 +43,7 @@ public inherited sharing class NamespaceBoundaryBridge {
     }
 
     private static Boolean isLibraryClass(String className) {
-        return String.isNotBlank(QueueableManager.API_PREFIX) &&
-            className.startsWith(QueueableManager.API_PREFIX);
+        return String.isNotBlank(libraryClassPrefix) && className.startsWith(libraryClassPrefix);
     }
 
     public static Object deepCopy(Object value, String className) {

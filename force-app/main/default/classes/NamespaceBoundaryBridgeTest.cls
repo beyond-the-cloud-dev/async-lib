@@ -13,6 +13,7 @@ private class NamespaceBoundaryBridgeTest {
     private static final String UNRESOLVABLE_CLASS_NAME = 'ClassOnlyTheSubscriberCanSee';
     private static final String CLASS_WITH_A_FAILING_CONSTRUCTOR = 'ClassWhoseConstructorThrows';
     private static final String SERIALIZER_MARK = 'marked:';
+    private static final String PREFIX_NO_TEST_CLASS_HAS = 'someOtherPackage.';
 
     static {
         ignoreTheSettingsOfThisOrg();
@@ -116,6 +117,13 @@ private class NamespaceBoundaryBridgeTest {
     }
 
     @IsTest
+    private static void shouldTreatAStoredClassTheBridgeCannotFindAsUnresolved() {
+        deployBridge();
+
+        Assert.isNull(JobPayload.toJob(UNRESOLVABLE_CLASS_NAME, '{}'));
+    }
+
+    @IsTest
     private static void shouldReportAConstructorThatFailsBehindTheBridge() {
         deployBridge();
 
@@ -130,6 +138,7 @@ private class NamespaceBoundaryBridgeTest {
     private static RecordingBridge deployBridge() {
         RecordingBridge bridge = new RecordingBridge();
         NamespaceBoundaryBridge.bridge = bridge;
+        NamespaceBoundaryBridge.libraryClassPrefix = PREFIX_NO_TEST_CLASS_HAS;
         return bridge;
     }
 
@@ -150,10 +159,10 @@ private class NamespaceBoundaryBridgeTest {
                     return JSON.serialize(args.get('value'));
                 }
                 when 'deserialize' {
-                    return JSON.deserialize(
-                        (String) args.get('payload'),
-                        Type.forName((String) args.get('className'))
-                    );
+                    Type target = Type.forName((String) args.get('className'));
+                    return target == null
+                        ? null
+                        : JSON.deserialize((String) args.get('payload'), target);
                 }
                 when else {
                     String className = (String) args.get('className');

@@ -106,6 +106,9 @@ deletes are `btcdev__AsyncResult__c`, through the master-detail `btcdev__AsyncRe
 Nothing else is needed: no permission set, no serializer, the batch runs in system mode. See
 [Installing as a Package](/introduction/packaged-install) for the prefix rules.
 
+Code that cannot compile against Async Lib, such as another package, schedules the same batch
+through the `scheduleCleanup` action of [AsyncCallable](/api/callable#schedulecleanup).
+
 ## Running It Once, Ad Hoc
 
 The same batch works without scheduling, for a one-off purge:

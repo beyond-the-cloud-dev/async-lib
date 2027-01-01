@@ -10,12 +10,15 @@ global inherited sharing class AsyncCallable implements Callable {
     private static final String ASYNC_LIB_VERSION = '3.2.0';
 
     private static final String CHAIN_START = 'CHAIN_START';
+    @TestVisible
+    private static String cleanupScheduleNameWhenNoneIsGiven = 'AsyncResult Cleanup';
 
     private static final Map<String, Action> ACTIONS = new Map<String, Action>{
         'cleanup' => new Cleanup(),
         'cleanupPreview' => new CleanupPreview(),
         'describe' => new Describe(),
         'requeue' => new Requeue(),
+        'scheduleCleanup' => new ScheduleCleanup(),
         'settings' => new Settings()
     };
 
@@ -160,18 +163,38 @@ global inherited sharing class AsyncCallable implements Callable {
     private class Cleanup implements Action {
         public Object run(Arguments args) {
             CleanupRequest request = (CleanupRequest) args.readAs(CleanupRequest.class);
-            BatchableBuilder cleanup = Async.batchable(request.toBatch());
-            if (request.scopeSize != null) {
-                cleanup.scopeSize(request.scopeSize);
-            }
-            return new CleanupResponse(cleanup.execute());
+            return new CleanupResponse(request.toBuilder().execute());
         }
     }
 
-    public class CleanupRequest {
+    private class ScheduleCleanup implements Action {
+        public Object run(Arguments args) {
+            ScheduleCleanupRequest request = (ScheduleCleanupRequest) args.readAs(
+                ScheduleCleanupRequest.class
+            );
+            BatchableBuilder cleanup = request.toBuilder();
+            if (String.isBlank(request.cronExpression)) {
+                throw args.missing('cronExpression');
+            }
+            return new ScheduleCleanupResponse(
+                cleanup
+                    .asSchedulable()
+                    .name(request.name ?? cleanupScheduleNameWhenNoneIsGiven)
+                    .cronExpression(request.cronExpression)
+                    .schedule()
+            );
+        }
+    }
+
+    public virtual class CleanupRequest {
         public Integer failedOlderThanDays;
         public Integer othersOlderThanDays;
         public Integer scopeSize;
+
+        private BatchableBuilder toBuilder() {
+            BatchableBuilder cleanup = Async.batchable(toBatch());
+            return scopeSize == null ? cleanup : cleanup.scopeSize(scopeSize);
+        }
 
         private AsyncResultCleanupBatch toBatch() {
             if (failedOlderThanDays == null && othersOlderThanDays == null) {
@@ -188,6 +211,11 @@ global inherited sharing class AsyncCallable implements Callable {
             }
             return batch;
         }
+    }
+
+    public class ScheduleCleanupRequest extends CleanupRequest {
+        public String cronExpression;
+        public String name;
     }
 
     public class CleanupPreviewResponse {
@@ -207,6 +235,14 @@ global inherited sharing class AsyncCallable implements Callable {
 
         private CleanupResponse(Async.Result started) {
             batchJobId = started.salesforceJobId;
+        }
+    }
+
+    public class ScheduleCleanupResponse {
+        public Id cronTriggerId;
+
+        private ScheduleCleanupResponse(List<Async.Result> scheduled) {
+            cronTriggerId = scheduled[0].salesforceJobId;
         }
     }
 }

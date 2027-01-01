@@ -40,7 +40,7 @@ What this install is and what it can do. No arguments.
 ```json
 {
   "version": "3.3.0",
-  "actions": ["cleanup", "cleanupPreview", "describe", "requeue", "settings"],
+  "actions": ["cleanup", "cleanupPreview", "describe", "requeue", "scheduleCleanup", "settings"],
   "namespace": "btcdev",
   "objects": {
     "AsyncResult__c": "btcdev__AsyncResult__c",
@@ -130,7 +130,7 @@ Deletes nothing.
 ### cleanup
 
 Starts [AsyncResultCleanupBatch](/features/asyncresult-cleanup) once, now. To run it on a schedule,
-call it from your own `Schedulable`.
+use `scheduleCleanup`.
 
 | Argument | Type | |
 | -------- | ---- | - |
@@ -141,6 +141,29 @@ call it from your own `Schedulable`.
 ```json
 { "batchJobId": "707000000000001AAA" }
 ```
+
+### scheduleCleanup
+
+Schedules [AsyncResultCleanupBatch](/features/asyncresult-cleanup), the same way
+`Async.batchable(...).asSchedulable().name(...).cronExpression(...).schedule()` does.
+
+| Argument | Type | |
+| -------- | ---- | - |
+| `failedOlderThanDays` | Integer, above zero | at least one of the two |
+| `othersOlderThanDays` | Integer, above zero | at least one of the two |
+| `cronExpression` | String, 6 or 7 parts | required, for example `0 0 3 * * ?` |
+| `name` | String | optional, `AsyncResult Cleanup` by default |
+| `scopeSize` | Integer, above zero | optional, 200 by default |
+
+```json
+{ "cronTriggerId": "08e000000000001AAA" }
+```
+
+A name that is already scheduled is refused with the platform's `AsyncException`, and nothing is
+replaced. Delete the old scheduled job first. A cleanup scheduled under another name is not
+noticed, so two can run side by side.
+
+The job runs as the user who made the call.
 
 ## Compatibility
 

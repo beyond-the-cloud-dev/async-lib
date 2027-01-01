@@ -65,6 +65,45 @@ public class NsTestAsyncCallable {
     }
 
     @IsTest
+    static void shouldScheduleACleanupAndRefuseASecondOneUnderTheSameName() {
+        Map<String, Object> nightly = new Map<String, Object>{
+            'failedOlderThanDays' => 90,
+            'othersOlderThanDays' => 30,
+            'cronExpression' => '0 0 2 * * ?',
+            'name' => 'NsTestAsyncCallable cleanup'
+        };
+
+        Map<String, Object> scheduled = (Map<String, Object>) JSON.deserializeUntyped(
+            (String) asyncCallable().call('scheduleCleanup', nightly)
+        );
+        Boolean refused = false;
+        try {
+            asyncCallable().call('scheduleCleanup', nightly);
+        } catch (AsyncException alreadyScheduled) {
+            refused = alreadyScheduled.getMessage().contains('already scheduled');
+        }
+
+        System.assertEquals(
+            'NsTestAsyncCallable cleanup',
+            [
+                SELECT CronJobDetail.Name
+                FROM CronTrigger
+                WHERE Id = :(Id) scheduled.get('cronTriggerId')
+            ]
+            .CronJobDetail.Name
+        );
+        System.assert(refused, 'The second schedule under the same name is refused.');
+        System.assertEquals(
+            1,
+            [
+                SELECT COUNT()
+                FROM CronTrigger
+                WHERE CronJobDetail.Name = 'NsTestAsyncCallable cleanup'
+            ]
+        );
+    }
+
+    @IsTest
     static void shouldRejectACleanupWithoutRetention() {
         for (String action : new List<String>{ 'cleanup', 'cleanupPreview' }) {
             Boolean thrown = false;
@@ -140,7 +179,7 @@ public class NsTestAsyncCallable {
             asyncCallable().call('notAnAction', null);
         } catch (IllegalArgumentException ex) {
             thrown = ex.getMessage()
-                .contains('cleanup, cleanupPreview, describe, requeue, settings');
+                .contains('cleanup, cleanupPreview, describe, requeue, scheduleCleanup, settings');
         }
         System.assert(thrown, 'The message lists the supported actions.');
     }

@@ -10,6 +10,9 @@
 @SuppressWarnings('PMD.ApexAssertionsShouldIncludeMessage')
 @IsTest
 private class AsyncCallableTest {
+    private static final String NIGHTLY_AT_TWO = '0 0 2 * * ?';
+    private static final String CLEANUP_SCHEDULE_NAME = 'AsyncCallableTest cleanup';
+
     static {
         ignoreTheSettingsOfThisOrg();
     }
@@ -26,7 +29,14 @@ private class AsyncCallableTest {
 
         Assert.isTrue(Pattern.matches('\\d+\\.\\d+\\.\\d+', (String) description.get('version')));
         Assert.areEqual(
-            new List<Object>{ 'cleanup', 'cleanupPreview', 'describe', 'requeue', 'settings' },
+            new List<Object>{
+                'cleanup',
+                'cleanupPreview',
+                'describe',
+                'requeue',
+                'scheduleCleanup',
+                'settings'
+            },
             description.get('actions')
         );
         String prefix = AsyncResult__c.SObjectType.getDescribe()
@@ -216,6 +226,117 @@ private class AsyncCallableTest {
     }
 
     @IsTest
+    private static void shouldScheduleACleanupAndAnswerWithTheCronTriggerId() {
+        Assert.areEqual('AsyncResult Cleanup', AsyncCallable.cleanupScheduleNameWhenNoneIsGiven);
+        AsyncCallable.cleanupScheduleNameWhenNoneIsGiven = CLEANUP_SCHEDULE_NAME;
+
+        String answer = (String) callable()
+            .call(
+                'scheduleCleanup',
+                new Map<String, Object>{
+                    'failedOlderThanDays' => 90,
+                    'othersOlderThanDays' => 30,
+                    'cronExpression' => NIGHTLY_AT_TWO
+                }
+            );
+
+        Map<String, Object> outcome = (Map<String, Object>) JSON.deserializeUntyped(answer);
+        CronTrigger scheduled = [
+            SELECT CronExpression, CronJobDetail.Name
+            FROM CronTrigger
+            WHERE Id = :(Id) outcome.get('cronTriggerId')
+        ];
+        Assert.areEqual(new Set<String>{ 'cronTriggerId' }, outcome.keySet());
+        Assert.areEqual(
+            new CronBuilder(NIGHTLY_AT_TWO).getCronExpression(),
+            scheduled.CronExpression
+        );
+        Assert.areEqual(CLEANUP_SCHEDULE_NAME, scheduled.CronJobDetail.Name);
+    }
+
+    @IsTest
+    private static void shouldScheduleTheCleanupBatchUnderTheGivenNameAndScopeSize() {
+        AsyncMock.jobSettings(
+            new List<QueueableJobSetting__mdt>{
+                new QueueableJobSetting__mdt(
+                    QueueableJobName__c = QueueableManager.QUEUEABLE_JOB_SETTING_ALL,
+                    TrackSchedules__c = 'Yes'
+                )
+            }
+        );
+
+        String answer = (String) callable()
+            .call(
+                'scheduleCleanup',
+                new Map<String, Object>{
+                    'failedOlderThanDays' => 90,
+                    'cronExpression' => NIGHTLY_AT_TWO,
+                    'name' => CLEANUP_SCHEDULE_NAME,
+                    'scopeSize' => 500
+                }
+            );
+        Test.getEventBus().deliver();
+
+        Map<String, Object> outcome = (Map<String, Object>) JSON.deserializeUntyped(answer);
+        AsyncSchedule__c row = [
+            SELECT ClassName__c, ScopeSize__c, CronTriggerId__c
+            FROM AsyncSchedule__c
+        ];
+        Assert.areEqual(outcome.get('cronTriggerId'), row.CronTriggerId__c);
+        Assert.areEqual(AsyncResultCleanupBatch.class.getName(), row.ClassName__c);
+        Assert.areEqual(500, row.ScopeSize__c);
+        Assert.areEqual(1, cleanupSchedules());
+    }
+
+    @IsTest
+    private static void shouldRefuseASecondCleanupScheduleUnderTheSameName() {
+        Map<String, Object> nightly = new Map<String, Object>{
+            'othersOlderThanDays' => 30,
+            'cronExpression' => NIGHTLY_AT_TWO,
+            'name' => CLEANUP_SCHEDULE_NAME
+        };
+        callable().call('scheduleCleanup', nightly);
+
+        String refusal;
+        try {
+            callable().call('scheduleCleanup', nightly);
+        } catch (AsyncException alreadyScheduled) {
+            refusal = alreadyScheduled.getMessage();
+        }
+
+        Assert.isTrue(refusal.contains(CLEANUP_SCHEDULE_NAME), refusal);
+        Assert.isTrue(refusal.contains('already scheduled'), refusal);
+        Assert.areEqual(1, cleanupSchedules());
+    }
+
+    @IsTest
+    private static void shouldRefuseACleanupScheduleWithoutRetentionOrCronExpression() {
+        Assert.areEqual(
+            AsyncResultCleanupBatch.ERROR_MESSAGE_NO_RETENTION_CONFIGURED,
+            rejectionOf(
+                'scheduleCleanup',
+                new Map<String, Object>{ 'cronExpression' => NIGHTLY_AT_TWO }
+            )
+        );
+        Assert.areEqual(
+            'AsyncCallable action "scheduleCleanup" needs "cronExpression".',
+            rejectionOf('scheduleCleanup', new Map<String, Object>{ 'othersOlderThanDays' => 30 })
+        );
+        Assert.areEqual(
+            'Scope size must be greater than zero.',
+            rejectionOf(
+                'scheduleCleanup',
+                new Map<String, Object>{
+                    'othersOlderThanDays' => 30,
+                    'cronExpression' => NIGHTLY_AT_TWO,
+                    'scopeSize' => 0
+                }
+            )
+        );
+        Assert.areEqual(0, cleanupSchedules());
+    }
+
+    @IsTest
     private static void shouldRequeueAStoredResultAndAnswerInJson() {
         AsyncResult__c stored = storedFailure('REPLAYED');
 
@@ -283,7 +404,7 @@ private class AsyncCallableTest {
                 QueueableManager.ERROR_MESSAGE_CALLABLE_UNKNOWN_ACTION,
                 new List<String>{
                     'abortEverything',
-                    'cleanup, cleanupPreview, describe, requeue, settings'
+                    'cleanup, cleanupPreview, describe, requeue, scheduleCleanup, settings'
                 }
             ),
             message
@@ -335,6 +456,10 @@ private class AsyncCallableTest {
 
     private static Callable callable() {
         return (Callable) Type.forName('AsyncCallable').newInstance();
+    }
+
+    private static Integer cleanupSchedules() {
+        return [SELECT COUNT() FROM CronTrigger WHERE CronJobDetail.Name = :CLEANUP_SCHEDULE_NAME];
     }
 
     private static String rejectionOf(String action, Map<String, Object> args) {

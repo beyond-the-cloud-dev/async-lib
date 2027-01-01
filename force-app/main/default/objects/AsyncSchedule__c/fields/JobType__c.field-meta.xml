@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>JobType__c</fullName>
+    <description>What the schedule runs. QUEUEABLE, CHUNK and BATCHABLE are started by Async Lib, SCHEDULABLE is a Schedulable class passed to Async.schedulable(). Later versions may add values.</description>
+    <label>Job Type</label>
+    <required>false</required>
+    <trackTrending>false</trackTrending>
+    <type>Picklist</type>
+    <valueSet>
+        <restricted>true</restricted>
+        <valueSetDefinition>
+            <sorted>false</sorted>
+            <value>
+                <fullName>QUEUEABLE</fullName>
+                <default>false</default>
+                <label>QUEUEABLE</label>
+            </value>
+            <value>
+                <fullName>CHUNK</fullName>
+                <default>false</default>
+                <label>CHUNK</label>
+            </value>
+            <value>
+                <fullName>BATCHABLE</fullName>
+                <default>false</default>
+                <label>BATCHABLE</label>
+            </value>
+            <value>
+                <fullName>SCHEDULABLE</fullName>
+                <default>false</default>
+                <label>SCHEDULABLE</label>
+            </value>
+        </valueSetDefinition>
+    </valueSet>
+</CustomField>

@@ -36,6 +36,7 @@ public inherited sharing class ChunkRun {
         this.keepPages = keepPages;
         this.position = 0;
         this.totalSize = source.getNumRecords();
+        this.runId = null;
     }
 
     public List<SObject> currentPage() {

@@ -3,11 +3,7 @@
  * Licensed under the MIT License (https://github.com/beyond-the-cloud-dev/async-lib/blob/main/LICENSE)
  *
  * v3.2.0
- *
- * PMD False Positives:
- * - EmptyStatementBlock: Database.Batchable requires finish(), nothing to do after the last chunk
  **/
-@SuppressWarnings('PMD.EmptyStatementBlock')
 public inherited sharing class AsyncResultCleanupBatch implements Database.Batchable<SObject> {
     public static final String ERROR_MESSAGE_NO_RETENTION_CONFIGURED = 'Configure at least one retention track: failedOlderThanDays(...) and/or othersOlderThanDays(...).';
     public static final String ERROR_MESSAGE_INVALID_RETENTION_DAYS = 'Retention days must be greater than zero.';
@@ -27,10 +23,33 @@ public inherited sharing class AsyncResultCleanupBatch implements Database.Batch
         return this;
     }
 
-    public Database.QueryLocator start(Database.BatchableContext ctx) {
-        if (failedRetentionDays == null && othersRetentionDays == null) {
-            throw new IllegalArgumentException(ERROR_MESSAGE_NO_RETENTION_CONFIGURED);
+    public Preview preview() {
+        assertRetentionConfigured();
+        Datetime failedCutoff = cutoff(failedRetentionDays);
+        Datetime othersCutoff = cutoff(othersRetentionDays);
+        Preview preview = new Preview();
+        if (failedCutoff != null) {
+            preview.failed = [
+                SELECT COUNT()
+                FROM AsyncResult__c
+                WHERE Status__c = :QueueableManager.STATUS_FAILED AND CreatedDate < :failedCutoff
+                WITH SYSTEM_MODE
+            ];
         }
+        if (othersCutoff != null) {
+            preview.others = [
+                SELECT COUNT()
+                FROM AsyncResult__c
+                WHERE Status__c != :QueueableManager.STATUS_FAILED AND CreatedDate < :othersCutoff
+                WITH SYSTEM_MODE
+            ];
+        }
+        preview.orphanSchedules = AsyncScheduleRegistry.countOrphans();
+        return preview;
+    }
+
+    public Database.QueryLocator start(Database.BatchableContext ctx) {
+        assertRetentionConfigured();
         Datetime failedCutoff = cutoff(failedRetentionDays);
         Datetime othersCutoff = cutoff(othersRetentionDays);
         if (othersCutoff == null) {
@@ -73,6 +92,13 @@ public inherited sharing class AsyncResultCleanupBatch implements Database.Batch
     }
 
     public void finish(Database.BatchableContext ctx) {
+        AsyncScheduleRegistry.deleteOrphans();
+    }
+
+    private void assertRetentionConfigured() {
+        if (failedRetentionDays == null && othersRetentionDays == null) {
+            throw new IllegalArgumentException(ERROR_MESSAGE_NO_RETENTION_CONFIGURED);
+        }
     }
 
     private void validateDays(Integer days) {
@@ -83,5 +109,11 @@ public inherited sharing class AsyncResultCleanupBatch implements Database.Batch
 
     private Datetime cutoff(Integer retentionDays) {
         return retentionDays == null ? null : System.now().addDays(-retentionDays);
+    }
+
+    public class Preview {
+        public Integer failed = 0;
+        public Integer others = 0;
+        public Integer orphanSchedules = 0;
     }
 }

@@ -104,6 +104,8 @@ revert_internal_wiring() {
         "force-app/main/default/classes/queue/QueueableJob.cls"
     api_surface_sed 's/global Integer recordLinksWritten = 0;/public Integer recordLinksWritten = 0;/g' \
         "force-app/main/default/classes/queue/QueueableJob.cls"
+    api_surface_sed 's/global Id cronTriggerId;/public Id cronTriggerId;/g' \
+        "force-app/main/default/classes/queue/QueueableJob.cls"
     api_surface_sed 's/global void linkRecords(/public void linkRecords(/g' \
         "force-app/main/default/classes/queue/QueueableJob.cls"
     api_surface_sed 's/global void linkExternalRecords(/public void linkExternalRecords(/g' \
@@ -117,10 +119,29 @@ revert_internal_wiring() {
     api_surface_sed 's/global ChunkJob nextPageOrNull(/public ChunkJob nextPageOrNull(/g' \
         "force-app/main/default/classes/queue/ChunkJob.cls"
 
-    api_surface_sed 's/global ChunkBuilder(ChunkJob job, ChunkSource source, String lastChainedCustomJobId)/public ChunkBuilder(ChunkJob job, ChunkSource source, String lastChainedCustomJobId)/g' \
+    api_surface_sed 's/global ChunkBuilder(ChunkJob job, ChunkSource source, Async.Result previousJob)/public ChunkBuilder(ChunkJob job, ChunkSource source, Async.Result previousJob)/g' \
         "force-app/main/default/classes/queue/ChunkBuilder.cls"
-    api_surface_sed 's/global QueueableBuilder(QueueableJob job, String lastChainedCustomJobId)/public QueueableBuilder(QueueableJob job, String lastChainedCustomJobId)/g' \
+    api_surface_sed 's/global QueueableBuilder(QueueableJob job, Async.Result previousJob)/public QueueableBuilder(QueueableJob job, Async.Result previousJob)/g' \
         "force-app/main/default/classes/queue/QueueableBuilder.cls"
+
+    # Schedule plumbing. Only the library's own schedulables call these; a subscriber goes through
+    # asSchedulable().
+    api_surface_sed 's/global QueueableJob getJob(/public QueueableJob getJob(/g' \
+        "force-app/main/default/classes/queue/QueueableBuilder.cls"
+    api_surface_sed 's/global void assertSchedulable(/public void assertSchedulable(/g' \
+        "force-app/main/default/classes/queue/QueueableBuilder.cls"
+    api_surface_sed 's/global ChunkJob getJob(/public ChunkJob getJob(/g' \
+        "force-app/main/default/classes/queue/ChunkBuilder.cls"
+    api_surface_sed 's/global Integer getChunkSize(/public Integer getChunkSize(/g' \
+        "force-app/main/default/classes/queue/ChunkBuilder.cls"
+    api_surface_sed 's/global void prepareForSchedule(/public void prepareForSchedule(/g' \
+        "force-app/main/default/classes/queue/ChunkBuilder.cls"
+    api_surface_sed 's/global SchedulableBuilder(ChunkBuilder builder)/public SchedulableBuilder(ChunkBuilder builder)/g' \
+        "force-app/main/default/classes/schedule/SchedulableBuilder.cls"
+    api_surface_sed 's/global virtual ChunkSource sourceForSchedule(/public virtual ChunkSource sourceForSchedule(/g' \
+        "force-app/main/default/classes/queue/ChunkSource.cls"
+    api_surface_sed 's/global virtual ChunkSource sourceForPages(/public virtual ChunkSource sourceForPages(/g' \
+        "force-app/main/default/classes/queue/ChunkSource.cls"
 
     # The blanket rename rewrites the "public override ..." guidance string inside
     # QueueableJob.cloneJob(); restore it so consumers get correct override syntax.

@@ -108,6 +108,7 @@ Before submitting your PR, make sure you've:
 - [ ] Updated the documentation site if needed, and for any public API change also `website/ai-usage.md`, the one-page contract agents read and the skills in `skills/` (take signatures from the code, not from memory)
 - [ ] Added a consumer-perspective test in `dev/package-tests/consumer-app` for any new `global` surface
 - [ ] Checked [API evolution rules](dev/docs/api-evolution.md) if you touched a `global` type or added an extension point
+- [ ] Changed `AsyncResult__c` or `AsyncResultLink__c` by adding only: no field, object or picklist value renamed, removed or given a new meaning ([the schema is part of the API](dev/docs/api-evolution.md#the-schema-is-part-of-the-api))
 - [ ] Added every new field to its page layout in `force-app/main/default/layouts` and, for `AsyncResult__c`, to `AsyncResultAccess` (a field missing from either is invisible to admins)
 - [ ] Added any new `extras/` class to `extras/README.md` and to the tables in `website/introduction/packaged-install.md`
 - [ ] Added any new website page to the sidebar in `website/.vitepress/config.mts` (`llms.txt` is generated from it)

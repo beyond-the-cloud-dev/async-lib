@@ -421,10 +421,10 @@ See the [Schedulable API](/api/schedulable#build---cron-expression) for the full
 set of `CronBuilder` helpers (`everyHour`, `everyXHours`, `everyMonth`, and so
 on).
 
-### Scheduling a queueable or batch
+### Scheduling a queueable, chunk run or batch
 
 Standard Apex has no direct way to schedule a queueable. With Async Lib, any
-queueable or batch builder converts to a schedulable with `asSchedulable()`.
+queueable, chunk or batch builder converts to a schedulable with `asSchedulable()`.
 
 ```apex
 Async.queueable(new AccountProcessorJob(accountIds))

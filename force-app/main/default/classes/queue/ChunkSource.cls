@@ -20,18 +20,20 @@ public inherited sharing abstract class ChunkSource {
         return null;
     }
 
+    public virtual ChunkSource sourceForSchedule() {
+        return this;
+    }
+
+    public virtual ChunkSource sourceForPages() {
+        return this;
+    }
+
     public static ChunkSource of(List<SObject> records) {
         return new InMemoryChunkSource(records);
     }
 
     public static ChunkSource ofIds(Set<Id> ids) {
-        List<SObject> records = new List<SObject>();
-        if (ids != null) {
-            for (Id recordId : ids) {
-                records.add(recordId.getSObjectType().newSObject(recordId));
-            }
-        }
-        return new InMemoryChunkSource(records);
+        return new IdChunkSource(ids);
     }
 
     public static ChunkSource cursor(Database.Cursor cursor) {
@@ -47,7 +49,7 @@ public inherited sharing abstract class ChunkSource {
 
     public static ChunkSource query(String soql, AccessLevel accessLevel) {
         assertQueryIsSet(soql);
-        return new CursorChunkSource(Database.getCursor(soql, accessLevel));
+        return new QueryChunkSource(soql, null, accessLevel);
     }
 
     public static ChunkSource query(String soql, Map<String, Object> binds) {
@@ -60,7 +62,7 @@ public inherited sharing abstract class ChunkSource {
         AccessLevel accessLevel
     ) {
         assertQueryIsSet(soql);
-        return new CursorChunkSource(Database.getCursorWithBinds(soql, binds, accessLevel));
+        return new QueryChunkSource(soql, binds, accessLevel);
     }
 
     private static void assertQueryIsSet(String soql) {

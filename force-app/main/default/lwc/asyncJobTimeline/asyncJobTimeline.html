@@ -57,21 +57,23 @@
                 data-id="help"
                 onclick={toggleLegend}
             ></lightning-button-icon>
-            <lightning-button
-                class="full-only"
-                label="View all results"
-                data-id="view-all"
-                onclick={viewAllResults}
-            ></lightning-button>
-            <lightning-button-icon
-                class="compact-only"
-                icon-name="utility:open"
-                variant="border"
-                alternative-text="View all results"
-                title="View all results"
-                data-id="view-all-compact"
-                onclick={viewAllResults}
-            ></lightning-button-icon>
+            <template lwc:if={canOpenResults}>
+                <lightning-button
+                    class="full-only"
+                    label="View all results"
+                    data-id="view-all"
+                    onclick={viewAllResults}
+                ></lightning-button>
+                <lightning-button-icon
+                    class="compact-only"
+                    icon-name="utility:open"
+                    variant="border"
+                    alternative-text="View all results"
+                    title="View all results"
+                    data-id="view-all-compact"
+                    onclick={viewAllResults}
+                ></lightning-button-icon>
+            </template>
         </div>
         <div class="slds-assistive-text" aria-live="polite" data-id="announcer">
             {announcement}
@@ -274,6 +276,7 @@
                             key={view.key}
                             sequence={view.sequence}
                             can-requeue={canRequeue}
+                            can-open-results={canOpenResults}
                             default-expanded={view.defaultExpanded}
                             is-new={view.isNew}
                             page-record-id={recordId}

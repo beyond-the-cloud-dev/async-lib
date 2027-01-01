@@ -18,6 +18,7 @@ They exist because the normal Apex test suite cannot see two whole classes of bu
 | `run.sh`        | Runs everything below against the current default org.                             |
 | `anonymous/`    | Anonymous Apex scripts. Cheap API-surface smoke tests: does this compile and enqueue from a consumer namespace. |
 | `consumer-app/` | A small SFDX project of consumer classes, deployed into the target org. The `@IsTest` ones assert real behaviour. |
+| `bridge-app/`   | Jobs and a logger with no base class and no `global`, plus their tests. Deployed together with `extras/classes/ApexFluentlyNamespaceBoundaryBridge.cls`. Pass `--without-bridge` to leave both out and prove a package install still works without the bridge. |
 
 `run.sh` deploys `consumer-app`, runs every `anonymous/*.apex` script, then runs
 every `@IsTest` class it finds in `consumer-app`. New test classes are picked up

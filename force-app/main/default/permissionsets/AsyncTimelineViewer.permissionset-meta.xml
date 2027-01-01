@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PermissionSet xmlns="http://soap.sforce.com/2006/04/metadata">
+    <classAccesses>
+        <apexClass>AsyncJobTimelineController</apexClass>
+        <enabled>true</enabled>
+    </classAccesses>
+    <description>The Async Jobs record page component, and nothing else. The user sees the jobs linked to records they can read. No access to Async Result records, list views or reports. Add Async Timeline Error Details to also show why a job failed.</description>
+    <hasActivationRequired>false</hasActivationRequired>
+    <label>Async Timeline Viewer</label>
+</PermissionSet>

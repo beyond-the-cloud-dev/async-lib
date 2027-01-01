@@ -37,7 +37,7 @@ public inherited sharing class BatchRequeueGuard {
     }
 
     public static void assertLoaderOutlivesThisTransaction(Async.BatchRecordLoader loader) {
-        assertIsSavedClass(runtimeClassNameOf(loader));
+        assertIsSavedClass(QueueableManager.runtimeClassNameOf(loader));
     }
 
     public static void assertTheJobReallyHadNoFailures(Id batchJobId) {
@@ -67,7 +67,7 @@ public inherited sharing class BatchRequeueGuard {
     }
 
     public static void assertSameClass(Database.Batchable<SObject> batch, AsyncResult__c failure) {
-        String passedIn = runtimeClassNameOf(batch);
+        String passedIn = QueueableManager.runtimeClassNameOf(batch);
         String recorded = failure.ClassName__c;
         if (passedIn == recorded) {
             return;
@@ -96,18 +96,5 @@ public inherited sharing class BatchRequeueGuard {
                 )
             );
         }
-    }
-
-    private static String runtimeClassNameOf(Object instance) {
-        String runtimeClassName;
-        try {
-            // A failed cast is the only way to read the runtime type with its namespace.
-            String.valueOf((Datetime) instance);
-        } catch (TypeException expectedTypeException) {
-            runtimeClassName = expectedTypeException.getMessage()
-                .substringAfter('Invalid conversion from runtime type ')
-                .substringBefore(' to Datetime');
-        }
-        return runtimeClassName;
     }
 }

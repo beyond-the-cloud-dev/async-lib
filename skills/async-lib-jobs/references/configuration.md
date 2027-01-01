@@ -2,6 +2,7 @@
 
 - [Settings in custom metadata](#settings-in-custom-metadata)
 - [Result rows](#result-rows)
+- [Scheduled jobs](#scheduled-jobs)
 - [Running failed jobs again](#running-failed-jobs-again)
 - [Record page timeline](#record-page-timeline)
 - [Failed batch scopes](#failed-batch-scopes)
@@ -10,7 +11,7 @@
 
 ## Settings in custom metadata
 
-`QueueableJobSetting__mdt` changes how jobs behave without a code change. The record whose `QueueableJobName__c` is `All` applies to every job. A record named after a class applies to that class.
+`QueueableJobSetting__mdt` changes how jobs behave without a code change. The record whose `QueueableJobName__c` is `All` applies to every job. A record named after a class applies to that class. The library ships neither: the org creates `All` itself, so an upgrade never resets it.
 
 | Field | Effect |
 |---|---|
@@ -25,6 +26,7 @@
 | `StoreJobPayload__c` (`Yes` / `No`) | Stores the job so that it can be run again |
 | `JobSerializerClass__c` | Packaged install only, see below |
 | `MaxRecordLinks__c` | Links stored per job, at most 5000 |
+| `TrackSchedules__c` (`Yes` / `No`) | Writes an `AsyncSchedule__c` row for every scheduled job. Off by default |
 
 ## Result rows
 
@@ -33,7 +35,16 @@
 - `Status__c`: `ENQUEUED`, `COMPLETED`, `FAILED`, `SKIPPED_DEPENDENCY`, `SKIPPED_CHAIN_STOPPED`, `SKIPPED_CHUNK_STOPPED`, `SKIPPED_EXPLICIT`, `SKIPPED_DISABLED`, `FRAMEWORK_ERROR`.
 - `ExceptionType__c`, `ExceptionMessage__c` and `RetryHistory__c` say what went wrong. `RetryHistory__c` also lists configuration warnings.
 - Readers need the `AsyncResultAccess` permission set. It shows every result in the org.
-- Rows are never deleted on their own. Schedule `AsyncResultCleanupBatch` with `failedOlderThanDays(n)`, `othersOlderThanDays(n)` or both.
+- Rows are never deleted on their own. Schedule `AsyncResultCleanupBatch` with `failedOlderThanDays(n)`, `othersOlderThanDays(n)` or both. `preview()` on the same object deletes nothing and returns the counts: `failed`, `others` and `orphanSchedules`.
+- `CronTriggerId__c` is the schedule whose run wrote the row.
+
+## Scheduled jobs
+
+`CronTrigger` doesn't say what a scheduled job runs. With `TrackSchedules__c` set to `Yes`, every job scheduled through Async Lib gets one `AsyncSchedule__c` row: `CronTriggerId__c`, `JobType__c` (`QUEUEABLE`, `CHUNK`, `BATCHABLE` or `SCHEDULABLE`), `ClassName__c`, `ScopeSize__c` and `LastRunId__c`, the latest run.
+
+- The row is written a moment after `schedule()`, in another transaction. In a test, call `Test.getEventBus().deliver()` before reading it.
+- A row doesn't prove the job is still scheduled. Start from `CronTrigger` and join on `CronTriggerId__c`.
+- Readers need the `AsyncResultAccess` permission set.
 
 ## Running failed jobs again
 
@@ -80,12 +91,13 @@ Set `LoggerClass__c` to `AsyncJobLogger` on the `All` record. The other interfac
 
 ## Packaged install
 
-The `btcdev` package can't serialize your classes or find them by name unless they are `global`, so some features need a class in your own code. Copy it from [`extras/classes`](https://github.com/beyond-the-cloud-dev/async-lib/tree/main/extras/classes).
+The `btcdev` package can't serialize your classes or find a `public` one by name, so some features need a class in your own code. Deploy `ApexFluentlyNamespaceBoundaryBridge` from [`extras/classes`](https://github.com/beyond-the-cloud-dev/async-lib/tree/main/extras/classes) once, unchanged. It is `global` and has a `query` action that can run SOQL in system mode, so tell the user what it is. An org that still has `BaseQueueableJob`, `BaseChunkJob` or `AsyncJobSerializer` from before 3.3.0 can keep them. Do not write new ones.
 
 | Feature | What it needs |
 |---|---|
 | Enqueue, chains, finalizers, retry, backoff, `dependsOn`, `Async.Retryable`, `Async.ChunkResettable` | Only the `btcdev.` prefix |
-| `deepClone()`, `restoreStateOnRetry()` | The job extends `BaseQueueableJob` |
-| `restoreStateOnNextChunk()` | The job extends `BaseChunkJob` |
-| `Async.requeue(...)` | `AsyncJobSerializer`, named in `JobSerializerClass__c` |
-| `LoggerClass__c` | The logger class is `global`, its methods stay `public` |
+| `deepClone()`, `restoreStateOnRetry()` | The bridge |
+| `restoreStateOnNextChunk()` | The bridge |
+| `Async.requeue(...)` | The bridge, `JobSerializerClass__c` empty |
+| `LoggerClass__c` | The bridge, then the logger can be `public`; without it the class is `global` |
+| `TrackSchedules__c`, `AsyncSchedule__c` | Only the prefix |

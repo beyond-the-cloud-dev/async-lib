@@ -212,4 +212,6 @@ To prove that nothing was chained and forgotten, assert `Async.getCurrentQueueab
 | No `AsyncResult__c` rows | Result rows are off by default | `AsyncMock.jobSettings(...)` with `CreateResult__c = true` |
 | `No such column 'Status__c' on entity 'AsyncResult__c'` | The query runs in user mode, and the user has no access to the field | Add `WITH SYSTEM_MODE` |
 | The chained job never runs in the test | The code calls only `.chain()` | Call `.enqueue()` in the entry point |
+| No `AsyncSchedule__c` row after `schedule()` | `TrackSchedules__c` is off, or the row isn't written yet | `AsyncMock.jobSettings(...)` with `TrackSchedules__c = 'Yes'`, then `Test.getEventBus().deliver()` before the query |
+| `Test.stopTest()` throws an error that names a job which never ran | The next job of the chain couldn't be enqueued, for example a `delay()` over 10 minutes | Fix the job's options, or add `.continueOnJobEnqueueFail()` and assert its row reads `FAILED` |
 | `Invalid conversion from runtime type ... to Datetime` in the debug log | Expected. The library reads the class name this way | Ignore it |

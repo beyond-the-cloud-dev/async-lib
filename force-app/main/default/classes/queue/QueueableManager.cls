@@ -54,7 +54,9 @@ public inherited sharing class QueueableManager {
     public static final String WARNING_MAX_RETRIES_EXCEEDS_CAP = 'QueueableJobSetting__mdt.MaxRetries__c is {0} for "{1}", above the framework cap of {2}, so it was clamped to {2}.';
     public static final String DOCS_URL_LOGGING = DOCS_URL + '/features/logging';
     public static final String WARNING_LOGGER_NOT_FOUND =
-        'QueueableJobSetting__mdt.LoggerClass__c names "{0}", which could not be resolved, so no events were logged. Async Lib can only reach a class declared global. Change it to "global class {0}" and make sure the name is spelled exactly as the class. See ' +
+        'QueueableJobSetting__mdt.LoggerClass__c names "{0}", which could not be resolved, so no events were logged. Make sure the name is spelled exactly as the class. On a packaged install Async Lib reaches a public class only through ' +
+        NamespaceBoundaryBridge.BRIDGE_CLASS_NAME +
+        ', so deploy that class once or change the logger to "global class {0}". See ' +
         DOCS_URL_LOGGING;
     public static final String WARNING_LOGGER_NOT_USABLE =
         'QueueableJobSetting__mdt.LoggerClass__c names "{0}", which could not be constructed, so no events were logged: {1}. The class needs a public no-argument constructor. See ' +
@@ -62,10 +64,14 @@ public inherited sharing class QueueableManager {
     public static final String WARNING_LOGGER_THREW = 'An Async Lib event listener threw {0}: {1}. The job was not affected. {2}';
     public static final String DOCS_URL_REQUEUE = DOCS_URL + '/features/requeue';
     public static final String WARNING_PAYLOAD_NOT_CAPTURED =
-        'QueueableJobSetting__mdt.StoreJobPayload__c is Yes for "{0}", but the job could not be serialized, so it cannot be requeued: {1}. On a packaged install this is usually a missing JobSerializerClass__c, because JSON cannot cross a namespace boundary. Otherwise the job holds a field JSON cannot write, such as an interface or an abstract type. See ' +
+        'QueueableJobSetting__mdt.StoreJobPayload__c is Yes for "{0}", but the job could not be serialized, so it cannot be requeued: {1}. On a packaged install JSON cannot cross a namespace boundary, so deploy ' +
+        NamespaceBoundaryBridge.BRIDGE_CLASS_NAME +
+        ' once or name a serializer in JobSerializerClass__c. Otherwise the job holds a field JSON cannot write, such as an interface or an abstract type. See ' +
         DOCS_URL_REQUEUE;
     public static final String ERROR_MESSAGE_SERIALIZER_NOT_USABLE =
-        'QueueableJobSetting__mdt.JobSerializerClass__c names "{0}", which is not a usable {1}Async.JobSerializer. Async Lib can only reach a class declared global, and it has to implement that interface. See ' +
+        'QueueableJobSetting__mdt.JobSerializerClass__c names "{0}", which is not a usable {1}Async.JobSerializer. It has to implement that interface. On a packaged install Async Lib reaches a public class only through ' +
+        NamespaceBoundaryBridge.BRIDGE_CLASS_NAME +
+        ', so deploy that class once or declare the serializer global. See ' +
         DOCS_URL_REQUEUE;
     public static final String ERROR_MESSAGE_REQUEUE_BUDGET_EXCEEDED = 'Requeuing these {2} results needs {0} characters of payload, above the limit of {1}. Split the ids into smaller batches. Order by PayloadSize__c to see which results are the heavy ones.';
     public static final String REQUEUE_SKIPPED_NO_RECORD = 'No AsyncResult__c record with this id is visible to you. The id may be wrong, the record may have been deleted by AsyncResultCleanupBatch, or you may not have access to AsyncResult__c records.';
@@ -87,6 +93,9 @@ public inherited sharing class QueueableManager {
     public static final String ERROR_MESSAGE_NOT_A_BATCH =
         'requeueBatchFailures needs an instance of the batch class whose scopes failed. Pass something that implements Database.Batchable<SObject>. See ' +
         DOCS_URL_BATCH_FAILURES;
+    public static final String ERROR_MESSAGE_CALLABLE_UNKNOWN_ACTION = 'AsyncCallable has no action "{0}". Use one of: {1}.';
+    public static final String ERROR_MESSAGE_CALLABLE_MISSING_ARGUMENT = 'AsyncCallable action "{0}" needs "{1}".';
+    public static final String ERROR_MESSAGE_CALLABLE_UNREADABLE_ARGUMENTS = 'AsyncCallable action "{0}" could not read its arguments: {1}';
     public static final String ERROR_MESSAGE_BATCH_JOB_ID_REQUIRED = 'requeueBatchFailures needs the id of the batch job whose scopes failed, the one Database.executeBatch returned.';
     public static final String ERROR_MESSAGE_BATCH_JOB_NOT_FOUND = 'No batch job with id {0} is visible to you. The id may be wrong, or it may belong to something other than a batch.';
     public static final String ERROR_MESSAGE_BATCH_FAILURES_NOT_VISIBLE =
@@ -104,6 +113,14 @@ public inherited sharing class QueueableManager {
     public static final String ERROR_MESSAGE_RELOAD_MIXED_TYPES = 'The failed scope holds records of more than one object, so a field list cannot reload it. Pass an {0}Async.BatchRecordLoader instead.';
     public static final String ERROR_MESSAGE_INVALID_DEPENDENCY = 'A dependency requires a target and an outcome (e.g. Async.after(result).succeeded())';
     public static final String ERROR_MESSAGE_DEPENDS_ON_PREVIOUS_WITHOUT_JOB = 'dependsOn(Async.afterPrevious()) requires a previously chained job';
+    public static final String ERROR_MESSAGE_NOTHING_TO_SCHEDULE = 'There is no job to schedule. Pass one to Async.queueable(job).';
+    public static final String ERROR_MESSAGE_SCHEDULE_RUNS_ONE_JOB = 'A schedule runs one job. To schedule a chain, schedule a queueable that builds the chain in work().';
+    public static final String ERROR_MESSAGE_CHUNK_JOB_SCHEDULED_AS_QUEUEABLE = 'Schedule a ChunkJob with Async.chunk(job, source).asSchedulable().';
+    public static final String ERROR_MESSAGE_EVENTS_NOT_PUBLISHED = 'Salesforce accepted {0} AsyncLibEvent__e event(s) of type {1} but then failed to publish them, so the records they carried were not written. A scheduled queueable, chunk run or batch writes its AsyncSchedule__c row again on its next run.';
+    public static final String ERROR_MESSAGE_UNKNOWN_EVENT_TYPE = 'This version of Async Lib has no handler for AsyncLibEvent__e of type "{0}". The event was ignored.';
+    public static final String ERROR_MESSAGE_SCHEDULE_ROWS_NOT_WRITTEN = '{0} AsyncSchedule__c row(s) could not be written. First error: {1}';
+    public static final String ERROR_MESSAGE_SCHEDULE_WITH_RECORDS = 'ChunkSource.of(...) keeps the records and field values of today, so every scheduled run would process them as they are now. For a fixed set of records use ChunkSource.ofIds(...), for the records that match a query at run time use ChunkSource.query(...).';
+    public static final String ERROR_MESSAGE_SCHEDULE_WITH_CURSOR = 'A Database.Cursor cannot be opened again and expires 2 days after it was opened. Pass its SOQL to ChunkSource.query(...) instead, so every scheduled run opens a new cursor.';
     public static final String ERROR_MESSAGE_UNKNOWN_JOB = 'No job in this chain has custom job id "{0}".';
     public static final String DOCS_URL_JOB_TIMELINE = DOCS_URL + '/features/job-timeline';
     public static final String ERROR_MESSAGE_NEXT_IN_CHAIN_OUTSIDE_CHAIN =
@@ -182,7 +199,11 @@ public inherited sharing class QueueableManager {
     }
 
     public static String linkIdentityOf(Async.RecordLink link) {
-        return (link.source ?? '') + '|' + link.key;
+        return separatorEscaped(link.source ?? '') + '|' + link.key;
+    }
+
+    private static String separatorEscaped(String source) {
+        return source.replace('\\', '\\\\').replace('|', '\\|');
     }
 
     public static Async.Outcome outcomeOf(String status) {
@@ -258,6 +279,7 @@ public inherited sharing class QueueableManager {
 
         QueueableJob clonedJob = job.cloneJob();
         clonedJob.addedByCustomJobId = job.isFinalizer ? null : chain.getCurrentJob()?.customJobId;
+        clonedJob.cronTriggerId = chain.getCurrentJob() == null ? job.cronTriggerId : null;
         chain.addJob(clonedJob);
         return new Async.Result(clonedJob).setCurrentQueueableChainState();
     }
@@ -353,7 +375,10 @@ public inherited sharing class QueueableManager {
     }
 
     public static Boolean trackProgressEnabledFor(QueueableJob job) {
-        return settingFor(job.className, QueueableJobSetting__mdt.TrackJobProgress__c) == 'Yes';
+        return QueueableJobSettings.isSwitchedOn(
+            job.className,
+            QueueableJobSetting__mdt.TrackJobProgress__c
+        );
     }
 
     public static Integer maxRecordLinksFor(QueueableJob job) {
@@ -381,17 +406,11 @@ public inherited sharing class QueueableManager {
     }
 
     private static Decimal numericSettingFor(String jobClassName, SObjectField field) {
-        Map<String, QueueableJobSetting__mdt> settings = QueueableJobSettings.jobSettingByName;
-        Decimal jobSpecific = (Decimal) settings.get(jobClassName)?.get(field);
-        return jobSpecific ?? (Decimal) settings.get(QUEUEABLE_JOB_SETTING_ALL)?.get(field);
+        return (Decimal) QueueableJobSettings.valueFor(jobClassName, field);
     }
 
     public static String settingFor(String jobClassName, SObjectField field) {
-        Map<String, QueueableJobSetting__mdt> settings = QueueableJobSettings.jobSettingByName;
-        String jobSpecific = (String) settings.get(jobClassName)?.get(field);
-        return String.isNotBlank(jobSpecific)
-            ? jobSpecific
-            : (String) settings.get(QUEUEABLE_JOB_SETTING_ALL)?.get(field);
+        return (String) QueueableJobSettings.valueFor(jobClassName, field);
     }
 
     public static Async.Dependency firstUnsatisfiedDependency(
@@ -446,6 +465,27 @@ public inherited sharing class QueueableManager {
                 String.format(ERROR_MESSAGE_CHUNK_WITHOUT_RESET, new List<String>{ job.className })
             );
         }
+    }
+
+    public static void assertRunsOnASchedule(QueueableJob job, Async.Result previousJob) {
+        Boolean waitsForAnotherJob = job.dependencies != null && !job.dependencies.isEmpty();
+        if (previousJob != null || waitsForAnotherJob) {
+            throw new IllegalArgumentException(ERROR_MESSAGE_SCHEDULE_RUNS_ONE_JOB);
+        }
+        assertStateHandlingDeclared(job);
+    }
+
+    public static String runtimeClassNameOf(Object instance) {
+        String runtimeClassName;
+        try {
+            // A failed cast is the only way to read the runtime type with its namespace.
+            String.valueOf((Datetime) instance);
+        } catch (TypeException expectedTypeException) {
+            runtimeClassName = expectedTypeException.getMessage()
+                .substringAfter('Invalid conversion from runtime type ')
+                .substringBefore(' to Datetime');
+        }
+        return runtimeClassName;
     }
 
     public static QueueableJob retryJobFrom(QueueableJob previousJob) {

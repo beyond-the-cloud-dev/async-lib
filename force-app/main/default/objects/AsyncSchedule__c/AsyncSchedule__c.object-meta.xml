@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomObject xmlns="http://soap.sforce.com/2006/04/metadata">
+    <deploymentStatus>Deployed</deploymentStatus>
+    <description>What each scheduled job created through Async Lib runs. One row per CronTrigger, written by schedule() and updated by every run. Salesforce keeps the name, the cron expression and the fire times; it does not keep the class inside the schedule.</description>
+    <enableActivities>false</enableActivities>
+    <enableBulkApi>true</enableBulkApi>
+    <enableFeeds>false</enableFeeds>
+    <enableHistory>false</enableHistory>
+    <enableLicensing>false</enableLicensing>
+    <enableReports>true</enableReports>
+    <enableSearch>false</enableSearch>
+    <enableSharing>true</enableSharing>
+    <enableStreamingApi>true</enableStreamingApi>
+    <externalSharingModel>Private</externalSharingModel>
+    <label>Async Schedule</label>
+    <nameField>
+        <displayFormat>AS-{00000}</displayFormat>
+        <label>Async Schedule No</label>
+        <type>AutoNumber</type>
+    </nameField>
+    <pluralLabel>Async Schedules</pluralLabel>
+    <searchLayouts/>
+    <sharingModel>Read</sharingModel>
+    <visibility>Public</visibility>
+</CustomObject>

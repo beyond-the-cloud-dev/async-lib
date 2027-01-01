@@ -25,6 +25,7 @@ A job is a class that extends `QueueableJob` and puts its logic in `work()`. `As
 | Run one job, or start a chain | `Async.queueable(job)` |
 | Process many records, page by page | `Async.chunk(job, source)` |
 | Run something on a schedule | `Async.queueable(job).asSchedulable()` |
+| Process many records on a schedule | `Async.chunk(job, source).asSchedulable()` |
 | Start an existing `Database.Batchable` | `Async.batchable(batch).scopeSize(200).execute()` |
 | Schedule an existing `Schedulable` | `Async.schedulable(job)` |
 | React to the result of the current job | A finalizer with `.attachFinalizer()`, called inside `work()` |
@@ -105,11 +106,12 @@ Async.queueable(new ExtractOrdersJob())
 - Jobs run in the order they were chained. `priority(n)` changes that, and the lowest number runs first.
 - When several services add work in one transaction, each calls `.chain()` and the entry point ends with `Async.queueable().enqueue()`. That call does nothing when no job is waiting.
 - Two `enqueue()` calls in a normal transaction start two chains that run in parallel.
+- A chain ends when its next job can't be enqueued, for example with a `delay()` over 10 minutes. Add `.continueOnJobEnqueueFail()` to go on without it. That job is recorded as `FAILED`, but it never ran: `onFinalFailure` isn't called for it, and every job that depends on it is skipped.
 
 ### Inside a running job
 
 - `Async.queueable(next).chain()` or `.enqueue()` in `work()` adds the job to the running chain. Add `.nextInChain()` to run it right after the current job.
-- If the attempt fails, the jobs it chained are discarded, and so are its `Async.stopChain()` and `Async.skipJob(...)` calls. To stop the chain because of a failure, call `Async.stopChain()` in a finalizer.
+- If the attempt fails, the jobs it chained are discarded, and so are its `Async.stopChain()` and `Async.skipJob(...)` calls. To stop the chain because of a failure, call `Async.stopChain()` in `onFinalFailure` or in a finalizer.
 - `.continueOnJobExecuteFail()` catches the exception and commits what the job saved so far. `.rollbackOnJobExecuteFail()` catches it and rolls the job's DML back. With neither, Salesforce rolls the job back and marks it as failed. The chain goes on in all three cases.
 
 ## Reacting to a failure
@@ -141,6 +143,8 @@ public with sharing class InvoiceExportJob extends QueueableJob {
 ```
 
 `ctx.retryOutcome` is `NOT_CONFIGURED`, `NOT_RETRYABLE` or `EXHAUSTED`. Keep the method short and don't let it throw: an exception in it is swallowed.
+
+The method works on the chain of the job that failed. `Async.stopChain()` and `Async.skipJob(customJobId)` skip the jobs still waiting, and `Async.queueable(new CompensationJob()).enqueue()` adds a job to that chain. With `.nextInChain()` it runs right after the failed job. Don't call `System.enqueueJob` there.
 
 For work that must run after both success and failure, attach a finalizer inside `work()`, before the code that can fail:
 
@@ -201,11 +205,26 @@ Async.queueable(new NightlyCleanupJob())
     .schedule();
 ```
 
+A schedule runs one job. `schedule()` throws for a builder with more than one job or with `dependsOn(...)`, so schedule a job that builds the chain in `work()`.
+
+A chunk run is scheduled the same way:
+
+```apex
+Async.chunk(new AccountRatingJob(), ChunkSource.query('SELECT Id, AnnualRevenue FROM Account WHERE LastModifiedDate = YESTERDAY'))
+    .chunkSize(200)
+    .asSchedulable()
+    .name('Nightly rating')
+    .cronExpression(new CronBuilder().everyDay(3, 0))
+    .schedule();
+```
+
+The query runs again on every run, but its bind values stay as they were when you scheduled it. Use a date literal such as `YESTERDAY`, not `Date.today()` in a bind. `ChunkSource.ofIds(ids)` runs the same Ids every time. `ChunkSource.of(records)` can't be scheduled.
+
 `name(...)` is required. `CronBuilder` also has `everyHour(minute)`, `everyXHours(x, minute)`, `everyXDays(x, hour, minute)`, `everyMonth(day, hour, minute)` and `buildForEveryXMinutes(x)`, which returns a list and schedules one job per entry.
 
 ## More options
 
-Read [references/configuration.md](references/configuration.md) for settings without code changes (`QueueableJobSetting__mdt`), result rows (`AsyncResult__c`), running failed jobs again, the record page timeline, recording failed batch scopes and the packaged install.
+Read [references/configuration.md](references/configuration.md) for settings without code changes (`QueueableJobSetting__mdt`), result rows (`AsyncResult__c`), the list of scheduled jobs (`AsyncSchedule__c`), running failed jobs again, the record page timeline, recording failed batch scopes and the packaged install.
 
 ## Common mistakes
 
@@ -219,4 +238,5 @@ Read [references/configuration.md](references/configuration.md) for settings wit
 | `Backoff.fixed(1)` inside a job class | `Async.Backoff.fixed(1)` |
 | `.enqueue()` on a class that extends `QueueableJob.Finalizer` | `.attachFinalizer()` inside `work()` |
 | Counting enqueues to stay under 50 | Remove it. The chain switches to a scheduled starter by itself |
+| Restarting a chain by hand after many failed jobs | Remove it. At its sixth failed run the chain pauses for a minute or two, then goes on from a scheduled starter |
 | Looking for an `AsyncResult__c` row that isn't there | Rows are off by default. Turn on `CreateResult__c` or `TrackJobProgress__c` |

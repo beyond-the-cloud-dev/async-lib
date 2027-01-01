@@ -137,4 +137,5 @@ builder is the other way to answer. See [Job State Between Runs](/explanations/j
 There is no framework-owned `Schedulable` base either, and no retry for a schedule. A schedule
 that fails to fire is not retried, it fires again at its next time, and `SchedulableBuilder` with
 `CronBuilder` already covers setting that up. Work that needs retry belongs in the job the schedule
-starts: schedule a Queueable with `Async.queueable(job).asSchedulable()` and put `retry(n)` on it.
+starts: schedule it with `Async.queueable(job).asSchedulable()` or
+[`Async.chunk(job, source).asSchedulable()`](/api/chunk#asschedulable) and put `retry(n)` on it.

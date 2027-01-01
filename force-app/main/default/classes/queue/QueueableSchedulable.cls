@@ -4,14 +4,30 @@
  *
  * v3.2.0
  **/
-public inherited sharing class QueueableSchedulable implements Schedulable {
+public inherited sharing class QueueableSchedulable extends LibrarySchedulable {
     public QueueableBuilder builder;
 
     public QueueableSchedulable(QueueableBuilder builder) {
         this.builder = builder;
     }
 
-    public void execute(SchedulableContext scx) {
-        builder.enqueue();
+    public override void prepareForSchedule() {
+        builder.assertSchedulable();
+    }
+
+    public override AsyncSchedule__c toScheduleRow() {
+        return new AsyncSchedule__c(
+            JobType__c = Async.AsyncType.QUEUEABLE.name(),
+            ClassName__c = builder.getJob().className
+        );
+    }
+
+    public override void execute(SchedulableContext scx) {
+        QueueableJob job = builder.getJob();
+        if (job == null) {
+            return;
+        }
+        job.cronTriggerId = scx.getTriggerId();
+        AsyncScheduleRegistry.recordRun(this, scx, builder.enqueue().job.chainId);
     }
 }

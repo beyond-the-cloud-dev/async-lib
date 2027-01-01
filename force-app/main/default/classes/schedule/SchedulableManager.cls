@@ -25,14 +25,17 @@ public inherited sharing class SchedulableManager {
 
     public List<Async.Result> schedule(SchedulableBuilder builder) {
         assertSchedulable(builder);
+        prepareForSchedule(builder.scheduleJob);
 
         if (shouldSkipWhenAlreadyScheduled(builder)) {
             return new List<Async.Result>();
         }
 
-        return hasMinutesFromNow(builder)
+        List<Async.Result> scheduled = hasMinutesFromNow(builder)
             ? new List<Async.Result>{ scheduleBatchFromNow(builder) }
             : scheduleCrons(builder);
+        AsyncScheduleRegistry.register(builder.scheduleJob, scheduled);
+        return scheduled;
     }
 
     private void assertSchedulable(SchedulableBuilder builder) {
@@ -43,6 +46,12 @@ public inherited sharing class SchedulableManager {
             throw new IllegalArgumentException(ERROR_MESSAGE_JOB_NAME);
         }
         assertExactlyOneTrigger(builder);
+    }
+
+    private void prepareForSchedule(Schedulable scheduleJob) {
+        if (scheduleJob instanceof LibrarySchedulable) {
+            ((LibrarySchedulable) scheduleJob).prepareForSchedule();
+        }
     }
 
     private void assertExactlyOneTrigger(SchedulableBuilder builder) {
@@ -83,7 +92,7 @@ public inherited sharing class SchedulableManager {
             results.add(
                 new Async.Result(
                         System.schedule(
-                            builder.name + (builder.crons.size() == 1 ? '' : '/' + cron.minute),
+                            jobNameOf(builder, cron),
                             cron.getCronExpression(),
                             builder.scheduleJob
                         )
@@ -94,9 +103,19 @@ public inherited sharing class SchedulableManager {
         return results;
     }
 
+    private String jobNameOf(SchedulableBuilder builder, CronBuilder cron) {
+        return builder.crons.size() == 1 ? builder.name : builder.name + '/' + cron.minute;
+    }
+
     private Boolean shouldSkipWhenAlreadyScheduled(SchedulableBuilder builder) {
-        return builder.skipWhenAlreadyScheduled &&
-            ![SELECT Id FROM CronJobDetail WHERE Name = :builder.name WITH SYSTEM_MODE].isEmpty();
+        if (!builder.skipWhenAlreadyScheduled) {
+            return false;
+        }
+        Set<String> jobNames = new Set<String>{ builder.name };
+        for (CronBuilder cron : builder.crons) {
+            jobNames.add(jobNameOf(builder, cron));
+        }
+        return ![SELECT Id FROM CronJobDetail WHERE Name IN :jobNames WITH SYSTEM_MODE].isEmpty();
     }
 
     public static SchedulableManager get() {

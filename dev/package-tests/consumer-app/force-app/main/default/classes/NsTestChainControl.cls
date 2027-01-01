@@ -68,6 +68,26 @@ public class NsTestChainControl {
     }
 
     @IsTest
+    static void shouldFailTheTestWhenTheNextJobCannotStart() {
+        String failure;
+        Test.startTest();
+        btcdev.Async.queueable(new MarkerJob('NS-STARTED', false)).chain();
+        btcdev.Async.queueable(new MarkerJob('NS-NEVER-STARTED', false)).delay(11).enqueue();
+        try {
+            Test.stopTest();
+        } catch (Exception brokenChain) {
+            failure = brokenChain.getMessage();
+        }
+
+        System.assert(
+            failure?.contains('Delay') == true,
+            'The test sees the real error: ' + failure
+        );
+        System.assertEquals(1, countOf('NS-STARTED'));
+        System.assertEquals(0, countOf('NS-NEVER-STARTED'));
+    }
+
+    @IsTest
     static void shouldRunJobsInPriorityOrder() {
         Test.startTest();
         btcdev.Async.queueable(new MarkerJob('NS-LOW', false)).priority(10).chain();

@@ -4,8 +4,8 @@
  *
  * v3.2.0
  *
- * Mirrors extras/classes/BaseChunkJob.cls so the class consumers are told to copy cannot rot
- * unnoticed. Any change to one belongs in the other.
+ * The base class orgs copied from extras/ before 3.3.0. It is kept here to prove those copies
+ * still work.
  **/
 public abstract class NsBaseChunkJob extends btcdev.ChunkJob {
     public virtual override btcdev.QueueableJob cloneForDeepCopy() {

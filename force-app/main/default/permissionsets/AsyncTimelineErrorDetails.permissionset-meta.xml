@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PermissionSet xmlns="http://soap.sforce.com/2006/04/metadata">
+    <customPermissions>
+        <enabled>true</enabled>
+        <name>AsyncTimelineErrorDetails</name>
+    </customPermissions>
+    <description>Grants the Async Timeline Error Details custom permission: the Async Jobs component shows the exception type, message and retry history of a failed job. Assign together with Async Timeline Viewer. Async Result Access does not need it.</description>
+    <hasActivationRequired>false</hasActivationRequired>
+    <label>Async Timeline Error Details</label>
+</PermissionSet>

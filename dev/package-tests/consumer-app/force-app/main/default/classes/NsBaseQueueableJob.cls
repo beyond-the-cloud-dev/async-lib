@@ -4,8 +4,8 @@
  *
  * v3.2.0
  *
- * Mirrors extras/classes/BaseQueueableJob.cls so the class consumers are told to copy cannot rot
- * unnoticed. Any change to one belongs in the other.
+ * The base class orgs copied from extras/ before 3.3.0. It is kept here to prove those copies
+ * still work.
  **/
 public abstract class NsBaseQueueableJob extends btcdev.QueueableJob {
     public static btcdev.QueueableJob deepCopy(btcdev.QueueableJob job) {

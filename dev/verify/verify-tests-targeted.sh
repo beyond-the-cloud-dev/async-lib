@@ -18,21 +18,27 @@ if [ -z "$org" ]; then
 fi
 
 tests_args=()
+classes=()
 for raw in "$@"; do
   case "$raw" in
     *.*) qualified="$raw" ;;
     *)   qualified="AsyncTest.$raw" ;;
   esac
   tests_args+=(--tests "$qualified")
+  classes+=("${qualified%%.*}")
 done
 
+# Salesforce accepts test methods from only one class in a synchronous run.
+if [ "$(printf '%s\n' "${classes[@]}" | sort -u | wc -l)" -eq 1 ]; then
+  tests_args+=(--synchronous)
+fi
+
 echo "── Targeted test methods:"
-printf '   • %s\n' "${tests_args[@]}" | grep -v '^   • --tests' || true
+printf '   • %s\n' "${tests_args[@]}" | grep -v '^   • --' || true
 
 sf apex run test \
   --target-org "$org" \
   --result-format human \
   --code-coverage \
   --wait 20 \
-  --synchronous \
   "${tests_args[@]}"

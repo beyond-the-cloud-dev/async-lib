@@ -27,6 +27,7 @@ const PLATFORM_LABELS = {
     Failed: 'failed on the platform'
 };
 const OUTCOME_WORDS = { SUCCESS: 'succeeded', FAILURE: 'failed', COMPLETED: 'finished' };
+const HIDDEN_ERROR_NOTICE = 'This job failed. Contact your admin for details.';
 
 const chipOf = record => {
     const inSalesforce = record.source === SOURCE_SALESFORCE;
@@ -45,6 +46,7 @@ const chipOf = record => {
 
 export default class AsyncJobStep extends LightningElement {
     @api canRequeue = false;
+    @api canOpenResults = false;
     @api chainInFlight = false;
     @api isNew = false;
     @api isChanged = false;
@@ -240,9 +242,21 @@ export default class AsyncJobStep extends LightningElement {
         return !this.isChunk && Boolean(this.step.exceptionType || this.step.exceptionMessage);
     }
 
+    get errorDetailsHidden() {
+        const steps = this.isChunk ? this.row.pages : [this.step];
+        return steps.some(step => step.errorDetailsHidden);
+    }
+
+    get hiddenErrorNotice() {
+        return HIDDEN_ERROR_NOTICE;
+    }
+
     get showFailure() {
         return Boolean(
-            this.showOwnException || this.step.skipReason || this.failedPages.groups.length
+            this.showOwnException ||
+            this.errorDetailsHidden ||
+            this.step.skipReason ||
+            this.failedPages.groups.length
         );
     }
 

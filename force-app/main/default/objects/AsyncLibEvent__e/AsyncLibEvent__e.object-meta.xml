@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomObject xmlns="http://soap.sforce.com/2006/04/metadata">
+    <deploymentStatus>Deployed</deploymentStatus>
+    <description>Internal to Async Lib, do not publish or subscribe. Carries record writes out of the caller's transaction, so that setup DML in the same transaction does not fail with MIXED_DML_OPERATION. Type__c names the write, Payload__c holds it as JSON.</description>
+    <eventType>HighVolume</eventType>
+    <label>Async Lib Event</label>
+    <pluralLabel>Async Lib Events</pluralLabel>
+    <publishBehavior>PublishImmediately</publishBehavior>
+</CustomObject>

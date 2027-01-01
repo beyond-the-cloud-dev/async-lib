@@ -41,6 +41,7 @@ const ACTIVITY_TEXT = {
 export default class AsyncJobSequence extends LightningElement {
     @api sequence;
     @api canRequeue = false;
+    @api canOpenResults = false;
     @api defaultExpanded = false;
     @api isNew = false;
     @api pageRecordId;

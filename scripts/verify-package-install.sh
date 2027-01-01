@@ -91,7 +91,7 @@ while IFS= read -r class_name; do
         --class-names "$class_name" \
         --synchronous \
         --wait 30 \
-        --json 2>&1) || true
+        --json) || true
 
     OUTCOME=$(echo "$RESULT" | jq -r '.result.summary.outcome // "Unknown"' 2>/dev/null)
     RAN=$(echo "$RESULT" | jq -r '.result.summary.testsRan // 0' 2>/dev/null)
@@ -101,8 +101,9 @@ while IFS= read -r class_name; do
         PASSED=$((PASSED + RAN))
     else
         echo -e "  ${RED}FAIL${NC} $class_name (outcome: $OUTCOME, ran: $RAN)"
-        echo "$RESULT" | jq -r '.result.tests[]? | select(.Outcome == "Fail")
-            | "      \(.MethodName): \(.Message)"' 2>/dev/null || echo "$RESULT" | tail -20
+        echo "$RESULT" | jq -r '(.message // empty | "      \(.)"),
+            (.result.tests[]? | select(.Outcome == "Fail") | "      \(.MethodName): \(.Message)")' 2>/dev/null ||
+            echo "$RESULT" | tail -20
         FAILED=$((FAILED + 1))
     fi
 done <<<"$TEST_CLASSES"

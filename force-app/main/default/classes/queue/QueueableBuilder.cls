@@ -15,15 +15,15 @@
 )
 public inherited sharing class QueueableBuilder {
     private QueueableJob job;
-    private String lastChainedCustomJobId;
+    private Async.Result previousJob;
 
     public QueueableBuilder(QueueableJob job) {
         this.job = job.clone();
     }
 
-    public QueueableBuilder(QueueableJob job, String lastChainedCustomJobId) {
-        this.job = job.clone();
-        this.lastChainedCustomJobId = lastChainedCustomJobId;
+    public QueueableBuilder(QueueableJob job, Async.Result previousJob) {
+        this(job);
+        this.previousJob = previousJob;
     }
 
     public QueueableBuilder() {
@@ -34,12 +34,12 @@ public inherited sharing class QueueableBuilder {
             throw new IllegalArgumentException(QueueableManager.ERROR_MESSAGE_INVALID_DEPENDENCY);
         }
         if (dependency.previous) {
-            if (lastChainedCustomJobId == null) {
+            if (previousJob?.customJobId == null) {
                 throw new IllegalArgumentException(
                     QueueableManager.ERROR_MESSAGE_DEPENDS_ON_PREVIOUS_WITHOUT_JOB
                 );
             }
-            dependency.resolvedTargetCustomJobId = lastChainedCustomJobId;
+            dependency.resolvedTargetCustomJobId = previousJob.customJobId;
         }
         if (job.dependencies == null) {
             job.dependencies = new List<Async.Dependency>();
@@ -198,7 +198,7 @@ public inherited sharing class QueueableBuilder {
 
     public QueueableBuilder chain(QueueableJob job) {
         if (this.job != null) {
-            lastChainedCustomJobId = chain().customJobId;
+            previousJob = chain();
         }
         this.job = job;
         return this;
@@ -206,14 +206,30 @@ public inherited sharing class QueueableBuilder {
 
     public ChunkBuilder chunk(ChunkJob chunkJob, ChunkSource source) {
         if (this.job != null) {
-            lastChainedCustomJobId = chain().customJobId;
+            previousJob = chain();
             this.job = null;
         }
-        return new ChunkBuilder(chunkJob, source, lastChainedCustomJobId);
+        return new ChunkBuilder(chunkJob, source, previousJob);
+    }
+
+    public QueueableJob getJob() {
+        return job;
     }
 
     public SchedulableBuilder asSchedulable() {
         return new SchedulableBuilder(this);
+    }
+
+    public void assertSchedulable() {
+        if (job == null) {
+            throw new IllegalArgumentException(QueueableManager.ERROR_MESSAGE_NOTHING_TO_SCHEDULE);
+        }
+        if (job instanceof ChunkJob) {
+            throw new IllegalArgumentException(
+                QueueableManager.ERROR_MESSAGE_CHUNK_JOB_SCHEDULED_AS_QUEUEABLE
+            );
+        }
+        QueueableManager.assertRunsOnASchedule(job, previousJob);
     }
 
     public Async.Result chain() {

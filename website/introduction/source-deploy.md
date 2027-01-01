@@ -17,9 +17,11 @@ If you installed the [unlocked package](/introduction/packaged-install), this pa
 | | |
 | --- | --- |
 | Classes | `Async`, `QueueableJob`, `ChunkJob`, `AsyncMock`, the builders, and their tests |
-| Object | `AsyncResult__c` with every field and its page layout |
-| Custom Metadata | `QueueableJobSetting__mdt`, its layout, and one record named `All` |
-| Permission set | `AsyncResultAccess` |
+| Objects | `AsyncResult__c`, `AsyncResultLink__c` and `AsyncSchedule__c`, with their fields and page layouts |
+| Platform event | `AsyncLibEvent__e`, internal: it carries record writes out of your transaction |
+| Triggers | `AsyncBatchFailureTrigger` on `BatchApexErrorEvent`, `AsyncLibEventTrigger` on `AsyncLibEvent__e` |
+| Custom Metadata | `QueueableJobSetting__mdt` and its layout. No records: you create them |
+| Permission sets | `AsyncResultAccess`, `AsyncTimelineViewer`, `AsyncTimelineErrorDetails`, `AsyncRequeueAccess` |
 
 All of it `public`, in your default namespace: `Async.queueable(...)`, `extends QueueableJob`,
 `AsyncResult__c`.
@@ -68,34 +70,23 @@ Redeploy from the new tag, the same way you deployed the first time. Read the
 [release notes](https://github.com/beyond-the-cloud-dev/async-lib/releases) first: a major version
 means a breaking change, and the notes say what to change.
 
-::: warning A redeploy replaces the `All` record
+::: tip Scheduled jobs can block the deploy
 
-`force-app/main/default/customMetadata/` holds one `QueueableJobSetting__mdt` record, `All`, with
-only `IsDisabled__c` and `QueueableJobName__c` set. A metadata deploy **replaces** a Custom
-Metadata record rather than merging it. Anything you set on `All` in the org that is not in that
-file, `CreateResult__c`, `MaxRetries__c`, `LoggerClass__c`, `StoreJobPayload__c`, is cleared.
-
-Leave that folder out when you upgrade:
-
-```bash
-sf project deploy start --source-dir force-app/main/default/classes \
-    --source-dir force-app/main/default/objects \
-    --source-dir force-app/main/default/layouts \
-    --source-dir force-app/main/default/permissionsets \
-    --target-org your-org
-```
-
-Or note your `All` values first and put them back after. The per-job records you created yourself
-are not in the repository and are untouched either way.
+While a job scheduled through Async Lib is waiting, Salesforce rejects the deploy with `This
+schedulable class has jobs pending or in progress`. Turn on **Setup → Deployment Settings → Allow
+deployments of components when corresponding Apex jobs are pending or in progress**, or unschedule
+the jobs first and schedule them again after the deploy.
 
 :::
 
 ## After the deploy
 
-1. Assign `AsyncResultAccess` to whoever should read `AsyncResult__c` in the UI or in reports. The
-   framework writes those records in system context and does not need it.
-2. Open `QueueableJobSetting__mdt` and decide what `All` should say. Nothing is on by default: no
-   result rows, no retry, no logger, no payload storage. See
+1. Assign `AsyncResultAccess` to whoever should read `AsyncResult__c` in the UI or in reports, and
+   `AsyncTimelineViewer` to whoever only needs the `Async Jobs` record page card. The framework
+   writes those records in system context and does not need either.
+2. Open `QueueableJobSetting__mdt`, create a record with `QueueableJobName__c` = `All` and decide
+   what it should say. Without it nothing is on: no result rows, no retry, no logger, no payload
+   storage. The repository holds no settings records, so a redeploy never changes yours. See
    [Configuration Safety](/features/configuration-safety) for what a wrong value does.
 3. Write your first job. [Getting Started](/getting-started).
 
@@ -105,11 +96,11 @@ The code changes are mechanical, and [Installing as a Package](/introduction/pac
 the checklist. In short:
 
 - every class reference gains `btcdev.`, every object and field gains `btcdev__`
-- any class registered in `LoggerClass__c` or `JobSerializerClass__c` becomes `global`. Keep them
-  `public` until then, like any other class of yours; a source deploy has no boundary for `global`
-  to cross
-- the features that copy or store a job start needing the
-  [`extras`](https://github.com/beyond-the-cloud-dev/async-lib/tree/main/extras) base classes
+- deploy `ApexFluentlyNamespaceBoundaryBridge` once, or make any class registered in
+  `LoggerClass__c` or `JobSerializerClass__c` `global`. Keep them `public` until then, like any
+  other class of yours; a source deploy has no boundary to cross
+- the features that copy or store a job start needing the bridge class from
+  [`extras`](https://github.com/beyond-the-cloud-dev/async-lib/tree/main/extras)
 
 The data does not move. `AsyncResult__c` and `btcdev__AsyncResult__c` are different objects, so
 history stays on the old one and new jobs write to the new one. Uninstall the source classes only

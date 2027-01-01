@@ -7,11 +7,20 @@
  * PMD False Positives:
  * - CognitiveComplexity / CyclomaticComplexity: one guard clause per write path, and the most
  *   complex member scores 8
- * - AvoidDebugStatements: when the framework failure row cannot be written either, the debug log
- *   is the only channel left
+ * - AvoidDebugStatements: when the row of an event failure cannot be written either, the debug
+ *   log is the only channel left
  **/
 @SuppressWarnings('PMD.CognitiveComplexity,PMD.CyclomaticComplexity')
 public inherited sharing class AsyncResultWriter {
+    public static final String EVENT_FRAMEWORK_FAILED = 'FRAMEWORK_FAILED';
+    private static final Integer JOB_NAME_LENGTH = AsyncResult__c.JobName__c.getDescribe()
+        .getLength();
+    private static final Integer CHAIN_NAME_LENGTH = AsyncResult__c.ChainName__c.getDescribe()
+        .getLength();
+    private static final Integer EXCEPTION_MESSAGE_LENGTH = AsyncResult__c.ExceptionMessage__c.getDescribe()
+        .getLength();
+    private static final Integer RETRY_HISTORY_LENGTH = AsyncResult__c.RetryHistory__c.getDescribe()
+        .getLength();
     @TestVisible
     private static Integer dmlRowReserve = 200;
     private Map<String, Id> resultIdByCustomJobId = new Map<String, Id>();
@@ -25,26 +34,37 @@ public inherited sharing class AsyncResultWriter {
         resequencedCustomJobIds.add(customJobId);
     }
 
-    @SuppressWarnings('PMD.AvoidDebugStatements')
-    public void recordFrameworkFailure(
+    public Boolean recordFrameworkFailure(
         String chainId,
-        QueueableJob currentJob,
+        QueueableJob jobWithoutResult,
         Exception frameworkFailure
     ) {
+        AsyncResult__c failure = jobWithoutResult == null
+            ? new AsyncResult__c(ChainId__c = chainId)
+            : identityOf(jobWithoutResult);
+        failure.Id = resultIdByCustomJobId.get(jobWithoutResult?.customJobId);
+        failure.StartedAt__c = jobWithoutResult?.startedAt;
+        failure.FinishedAt__c = System.now();
+        failure.ExceptionType__c = frameworkFailure.getTypeName();
+        failure.ExceptionMessage__c = QueueableManager.frameworkFailureMessage(frameworkFailure)
+            .abbreviate(EXCEPTION_MESSAGE_LENGTH);
+        dropLinksToSourcesTheCleanupBatchRemoved(new List<AsyncResult__c>{ failure });
+        return AsyncLibEventPublisher.saveOrPublish(EVENT_FRAMEWORK_FAILED, failure);
+    }
+
+    @SuppressWarnings('PMD.AvoidDebugStatements')
+    public static void recordEventFailure(String source, String failureType, String message) {
         try {
             insert as system new AsyncResult__c(
-                ChainId__c = chainId,
-                CustomJobId__c = currentJob?.customJobId,
-                ClassName__c = currentJob?.className,
-                SalesforceJobId__c = currentJob?.salesforceJobId,
                 Status__c = QueueableManager.STATUS_FRAMEWORK_ERROR,
-                ExceptionType__c = frameworkFailure.getTypeName(),
-                ExceptionMessage__c = QueueableManager.frameworkFailureMessage(frameworkFailure)
+                ClassName__c = source,
+                ExceptionType__c = failureType,
+                ExceptionMessage__c = message.abbreviate(EXCEPTION_MESSAGE_LENGTH)
             );
         } catch (Exception recordingFailure) {
             System.debug(
                 LoggingLevel.ERROR,
-                QueueableManager.frameworkFailureMessage(frameworkFailure) +
+                message +
                     '\nThe failure could not be recorded either: ' +
                     recordingFailure.getMessage()
             );
@@ -141,9 +161,10 @@ public inherited sharing class AsyncResultWriter {
                     new List<String>{ job.className, outcomes[i].getErrors()[0].getMessage() }
                 )
             );
-            resultIdByCustomJobId.remove(job.customJobId);
             job.recordLinksWritten = 0;
-            replacements.add(buildResult(job));
+            AsyncResult__c replacement = buildResult(job);
+            replacement.Id = null;
+            replacements.add(replacement);
             replaced.add(job);
         }
         if (replacements.isEmpty()) {
@@ -266,7 +287,7 @@ public inherited sharing class AsyncResultWriter {
             update as system new AsyncResult__c(
                 Id = placeholderId,
                 RetryAttempts__c = nextAttempt,
-                RetryHistory__c = previousJob.retryHistory,
+                RetryHistory__c = previousJob.retryHistory?.abbreviate(RETRY_HISTORY_LENGTH),
                 NextAttemptAt__c = System.now().addMinutes(delayMinutes ?? 0)
             );
         } catch (Exception writeFailure) {
@@ -421,16 +442,17 @@ public inherited sharing class AsyncResultWriter {
             CustomJobId__c = job.customJobId,
             ChainId__c = job.chainId,
             ClassName__c = job.className,
-            JobName__c = job.jobName,
-            ChainName__c = job.chainName,
+            JobName__c = job.jobName?.abbreviate(JOB_NAME_LENGTH),
+            ChainName__c = job.chainName?.abbreviate(CHAIN_NAME_LENGTH),
             ChainSequence__c = job.chainSequence,
             Priority__c = job.priority,
             ParentCustomJobId__c = job.parentCustomJobId,
             AddedByCustomJobId__c = job.addedByCustomJobId,
             Dependencies__c = job.dependencies == null ? null : JSON.serialize(job.dependencies),
             RetryAttempts__c = job.retryAttempt,
-            RetryHistory__c = job.retryHistory,
-            RequeuedFrom__c = job.requeuedFromResultId
+            RetryHistory__c = job.retryHistory?.abbreviate(RETRY_HISTORY_LENGTH),
+            RequeuedFrom__c = job.requeuedFromResultId,
+            CronTriggerId__c = job.cronTriggerId
         );
         if (job.retryAttempt == 0) {
             Integer delayMinutes = delayMinutesOf(job);
@@ -463,7 +485,7 @@ public inherited sharing class AsyncResultWriter {
             result.Status__c = QueueableManager.STATUS_FAILED;
             result.Result__c = job.finalizerCtx?.getResult()?.name();
             result.ExceptionType__c = job.failure?.type;
-            result.ExceptionMessage__c = job.failure?.message;
+            result.ExceptionMessage__c = job.failure?.message?.abbreviate(EXCEPTION_MESSAGE_LENGTH);
         } else {
             result.Status__c = QueueableManager.STATUS_COMPLETED;
             result.Result__c = job.finalizerCtx?.getResult()?.name();
@@ -511,5 +533,57 @@ public inherited sharing class AsyncResultWriter {
             outcomeByCustomJobId
         );
         return blocking ?? job.dependencies[0];
+    }
+
+    public without sharing class FrameworkFailures implements AsyncLibEventHandler {
+        private final List<SObjectField> fieldsAnEventMaySet = new List<SObjectField>{
+            AsyncResult__c.Id,
+            AsyncResult__c.AddedByCustomJobId__c,
+            AsyncResult__c.ChainId__c,
+            AsyncResult__c.ChainName__c,
+            AsyncResult__c.ChainSequence__c,
+            AsyncResult__c.ChunkPage__c,
+            AsyncResult__c.ChunkPages__c,
+            AsyncResult__c.ChunkRunId__c,
+            AsyncResult__c.ClassName__c,
+            AsyncResult__c.CronTriggerId__c,
+            AsyncResult__c.CustomJobId__c,
+            AsyncResult__c.DelayMinutes__c,
+            AsyncResult__c.Dependencies__c,
+            AsyncResult__c.ExceptionMessage__c,
+            AsyncResult__c.ExceptionType__c,
+            AsyncResult__c.FinishedAt__c,
+            AsyncResult__c.JobName__c,
+            AsyncResult__c.NextAttemptAt__c,
+            AsyncResult__c.ParentCustomJobId__c,
+            AsyncResult__c.Priority__c,
+            AsyncResult__c.RequeuedFrom__c,
+            AsyncResult__c.RetryAttempts__c,
+            AsyncResult__c.RetryHistory__c,
+            AsyncResult__c.SalesforceJobId__c,
+            AsyncResult__c.StartedAt__c
+        };
+
+        public Type payloadType() {
+            return List<AsyncResult__c>.class;
+        }
+
+        public void handle(List<Object> items) {
+            List<AsyncResult__c> failures = new List<AsyncResult__c>();
+            for (Object item : items) {
+                failures.add(failureOf((AsyncResult__c) item));
+            }
+            upsert as system failures;
+        }
+
+        private AsyncResult__c failureOf(AsyncResult__c sent) {
+            AsyncResult__c failure = new AsyncResult__c(
+                Status__c = QueueableManager.STATUS_FRAMEWORK_ERROR
+            );
+            for (SObjectField field : fieldsAnEventMaySet) {
+                failure.put(field, sent.get(field));
+            }
+            return failure;
+        }
     }
 }

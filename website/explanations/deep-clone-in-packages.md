@@ -4,6 +4,14 @@ outline: deep
 
 # Deep Clone in Packages
 
+::: tip Since 3.3.0 you do not need this
+
+Deploy [the bridge](/introduction/packaged-install#_3-deploy-the-bridge-once) once and
+`.deepClone()` works for every job with no base class. This page explains the boundary and the
+base class from before 3.3.0. An org that already has it can keep it.
+
+:::
+
 ## TL;DR
 
 When Async Lib is installed as a **namespaced package** (`btcdev`), `.deepClone()` needs one
@@ -67,9 +75,7 @@ Callout capability survives the clone. The copy is the same concrete class, so a
 `Database.AllowsCallouts` can still call out after a retry or on the next chunk page. Finalizers
 stay recognisable to the framework as `btcdev.QueueableJob.Finalizer`.
 
-Both files are in
-[`extras/classes/`](https://github.com/beyond-the-cloud-dev/async-lib/tree/main/extras/classes),
-ready to copy. Rename them to suit your project.
+Name them however suits your project.
 
 If you deploy Async Lib **without a namespace** (Deploy button, `sf project deploy`), skip all of
 this. Everything already works.

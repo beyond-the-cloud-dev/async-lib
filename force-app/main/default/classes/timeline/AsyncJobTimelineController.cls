@@ -9,42 +9,47 @@
  **/
 @SuppressWarnings('PMD.ExcessivePublicCount,PMD.TooManyFields')
 public with sharing class AsyncJobTimelineController {
-    public static final String ERROR_MESSAGE_NO_ACCESS = 'You cannot read async job results. Ask an admin for the Async Result Access permission set.';
-    private static final String REQUEUE_PERMISSION = 'AsyncRequeue';
+    public static final String ERROR_MESSAGE_NO_ACCESS = 'You cannot see async jobs for this record. Ask an admin for the Async Timeline Viewer permission set and access to the record.';
 
     @AuraEnabled
     public static TimelinePage load(AsyncJobTimelineRequest request) {
+        assertCanRead(request?.recordId);
         try {
-            TimelinePage page = AsyncJobTimelineLoader.pageFor(request);
-            page.canRequeue = FeatureManagement.checkPermission(REQUEUE_PERMISSION);
-            return page;
+            return new AsyncJobTimelineAccess()
+                .withheldFrom(AsyncJobTimelineLoader.pageFor(request));
         } catch (QueryException queryFailure) {
-            throw readableError(queryFailure);
+            throw auraError(queryFailure.getMessage());
         }
     }
 
     @AuraEnabled
     public static PollResult poll(Id recordId, List<String> chainIds) {
+        assertCanRead(recordId);
         try {
+            List<String> linkedChainIds = AsyncJobTimelineChains.linkedTo(recordId, chainIds);
             PollResult result = new PollResult();
-            result.fingerprint = AsyncJobTimelineLoader.fingerprintOf(recordId, chainIds);
+            result.fingerprint = AsyncJobTimelineLoader.fingerprintOf(recordId, linkedChainIds);
             result.apexJobStatusById = AsyncJobTimelineLoader.apexJobStatusesFor(
-                AsyncJobTimelineLoader.enqueuedJobIdsIn(chainIds)
+                AsyncJobTimelineLoader.enqueuedJobIdsIn(linkedChainIds)
             );
             return result;
         } catch (QueryException queryFailure) {
-            throw readableError(queryFailure);
+            throw auraError(queryFailure.getMessage());
         }
     }
 
     @AuraEnabled
-    public static RequeueOutcome requeue(List<Id> resultIds) {
-        if (!FeatureManagement.checkPermission(REQUEUE_PERMISSION)) {
+    public static RequeueOutcome requeue(Id recordId, List<Id> resultIds) {
+        assertCanRead(recordId);
+        if (!new AsyncJobTimelineAccess().canRequeue) {
             throw auraError(QueueableManager.ERROR_MESSAGE_REQUEUE_PERMISSION);
+        }
+        if (!AsyncJobTimelineChains.allInChainsLinkedTo(recordId, resultIds)) {
+            throw auraError(ERROR_MESSAGE_NO_ACCESS);
         }
         Async.RequeueSummary summary;
         try {
-            summary = Async.requeue(new Set<Id>(resultIds));
+            summary = new RequeueWhoeverOwnsTheResults().run(new Set<Id>(resultIds));
         } catch (Exception requeueFailure) {
             throw auraError(requeueFailure.getMessage());
         }
@@ -57,6 +62,12 @@ public with sharing class AsyncJobTimelineController {
         return outcome;
     }
 
+    private static void assertCanRead(Id recordId) {
+        if (!AsyncJobTimelineAccess.canRead(recordId)) {
+            throw auraError(ERROR_MESSAGE_NO_ACCESS);
+        }
+    }
+
     // getMessage() on an AuraHandledException returns "Script-thrown exception" unless the
     // message is also set explicitly.
     private static AuraHandledException auraError(String message) {
@@ -65,16 +76,10 @@ public with sharing class AsyncJobTimelineController {
         return error;
     }
 
-    // A viewer without field access on a parent or child relationship gets "Variable does not
-    // exist: tmpVarN" from a user-mode query, not an "Insufficient permissions" message.
-    private static AuraHandledException readableError(QueryException queryFailure) {
-        String message = queryFailure.getMessage();
-        Boolean accessProblem =
-            message.contains('Insufficient permissions') ||
-            message.contains('is not supported') ||
-            message.contains('No such column') ||
-            message.contains('tmpVar');
-        return auraError(accessProblem ? ERROR_MESSAGE_NO_ACCESS : message);
+    private without sharing class RequeueWhoeverOwnsTheResults {
+        public Async.RequeueSummary run(Set<Id> resultIds) {
+            return Async.requeue(resultIds);
+        }
     }
 
     public class TimelinePage {
@@ -90,6 +95,8 @@ public with sharing class AsyncJobTimelineController {
         public Map<String, Integer> counts = new Map<String, Integer>();
         @AuraEnabled
         public Boolean canRequeue = false;
+        @AuraEnabled
+        public Boolean canOpenResults = false;
         @AuraEnabled
         public String fingerprint;
         @AuraEnabled
@@ -161,6 +168,8 @@ public with sharing class AsyncJobTimelineController {
         @AuraEnabled
         public String retryHistory;
         @AuraEnabled
+        public Boolean errorDetailsHidden = false;
+        @AuraEnabled
         public String skipReason;
         @AuraEnabled
         public String requeueStatus;
@@ -229,12 +238,16 @@ public with sharing class AsyncJobTimelineController {
         public String objectName;
         @AuraEnabled
         public String name;
+        public Boolean isSalesforceRecordTheUserCannotRead;
 
         public LinkedRecord(AsyncResultLink__c link, Map<Id, String> nameById) {
+            Id salesforceId = AsyncJobTimelineLoader.salesforceIdOf(link);
             key = link.Key__c;
             source = link.Source__c;
             objectName = link.ObjectName__c;
-            name = nameById.get(AsyncJobTimelineLoader.salesforceIdOf(link)) ?? link.Key__c;
+            name = nameById.get(salesforceId) ?? link.Key__c;
+            isSalesforceRecordTheUserCannotRead =
+                salesforceId != null && !nameById.containsKey(salesforceId);
         }
     }
 

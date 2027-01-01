@@ -275,6 +275,13 @@ Async.queueable(new MyQueueableJob())
 
 Allows the job chain to continue even if this job fails to enqueue.
 
+The job that could not be enqueued is recorded as `FAILED`, with the reason in
+`ExceptionMessage__c`. It never ran, so `onFinalFailure` and `onJobFailed` are
+not called for it, and every job that depends on it is skipped as
+`SKIPPED_DEPENDENCY`, whatever outcome it asked for. Without this flag the chain
+ends there. See
+[When Async Lib itself fails](/explanations/failures-and-the-chain#when-async-lib-itself-fails).
+
 **Signature**
 
 ```apex
@@ -797,7 +804,7 @@ Async.queueable(new MyQueueableJob())
 
 #### nextInChain
 
-Only from inside a running job. Places this job right after the current one, before
+Only from inside a running job or its `onFinalFailure`. Places this job right after the current one, before
 everything already waiting, whatever priority the waiting jobs carry. Finalizers of the
 current job still run first. Two calls from one job run in call order; a job inserted by
 an inserted job runs before its siblings; inside a chunk page the job runs after that
@@ -822,6 +829,10 @@ public override void work() {
 
 Converts the queueable builder to a schedulable builder for cron-based
 scheduling. See [Schedulable API](/api/schedulable) for scheduling options.
+
+A schedule runs one job. To schedule a chain, schedule a queueable that builds the chain in `work()`,
+see [One schedule, one job](/api/schedulable#one-schedule-one-job). For a `ChunkJob` use
+[`Async.chunk(...).asSchedulable()`](/api/chunk#asschedulable).
 
 **Signature**
 
@@ -1030,7 +1041,8 @@ Skips every remaining (unprocessed) job in the current chain. Nothing else runs.
 
 Called from a `work()` whose transaction then dies, the stop is undone along with
 everything else that attempt did to the chain. To stop on failure, catch the
-exception yourself or stop from a finalizer. See
+exception yourself, or stop from a finalizer or from
+[`onFinalFailure`](#onfinalfailure). See
 [What a Failed Job Does to the Chain](/explanations/failures-and-the-chain).
 
 **Signature**
@@ -1224,6 +1236,11 @@ Any job configuring `retry(n)` must either implement this or call
 [`restoreStateOnRetry()`](#restorestateonretry), otherwise it throws at enqueue.
 An empty body is a valid answer when the job holds nothing worth clearing.
 
+If `resetBeforeRetry` itself throws, the job is not retried. It settles as
+failed, `RetryHistory__c` says that the attempt could not be enqueued and why,
+and the chain goes on. The job keeps its result row and its stored payload, so
+it can still be requeued.
+
 **Signature**
 
 ```apex
@@ -1375,9 +1392,16 @@ never failed. Query `AsyncResult__c` if you need to see them.
 The override runs inside the framework's finalizer, before the next job is
 enqueued. DML is fine and is the point. If it throws, the framework records the
 failure in `RetryHistory__c` and carries on rather than killing the chain, the
-same way a throwing [`isRetryable`](#isretryable) is handled. Do not call
-`System.enqueueJob` directly in here; use `Async.queueable(...)` so the job
-joins the chain instead of spending the finalizer's single enqueue slot.
+same way a throwing [`isRetryable`](#isretryable) is handled.
+
+`Async.stopChain()` and `Async.skipJob(...)` work in here, on the chain of the
+job that failed. `Async.linkRecord(...)` and `Async.linkExternalRecord(...)`
+link to the job that failed, for example the Case the override just created. To
+start a job, use `Async.queueable(...)`: it joins that chain and runs after the
+jobs already waiting there, or right after the failed job with
+[`nextInChain()`](#nextinchain). A direct `System.enqueueJob` spends the finalizer's
+single enqueue, so the next job of the chain has to start from a scheduled job
+a minute or two later.
 
 **Signature**
 

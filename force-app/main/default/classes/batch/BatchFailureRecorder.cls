@@ -69,10 +69,11 @@ public inherited sharing class BatchFailureRecorder {
         for (BatchApexErrorEvent event : events) {
             AsyncResult__c failure = failureFrom(event, jobById.get(event.AsyncApexJobId));
             failures.add(failure);
-            if (createResultEnabledFor(failure.ClassName__c)) {
+            if (QueueableJobSettings.createResultEnabledFor(failure.ClassName__c)) {
                 toInsert.add(failure);
             }
         }
+        stampScheduledRuns(toInsert);
         insert as system toInsert;
         for (AsyncResult__c failure : failures) {
             AsyncEventDispatcher.batchFailed(
@@ -82,6 +83,22 @@ public inherited sharing class BatchFailureRecorder {
                     QueueableJobSetting__mdt.LoggerClass__c
                 )
             );
+        }
+    }
+
+    private static void stampScheduledRuns(List<AsyncResult__c> failures) {
+        if (failures.isEmpty()) {
+            return;
+        }
+        Set<String> batchJobIds = new Set<String>();
+        for (AsyncResult__c failure : failures) {
+            batchJobIds.add(failure.SalesforceJobId__c);
+        }
+        Map<String, String> cronTriggerIdByBatchJobId = AsyncScheduleRegistry.cronTriggerIdByBatchJobId(
+            batchJobIds
+        );
+        for (AsyncResult__c failure : failures) {
+            failure.CronTriggerId__c = cronTriggerIdByBatchJobId.get(failure.SalesforceJobId__c);
         }
     }
 
@@ -128,11 +145,5 @@ public inherited sharing class BatchFailureRecorder {
         return String.isBlank(job.ApexClass.NamespacePrefix)
             ? job.ApexClass.Name
             : job.ApexClass.NamespacePrefix + '.' + job.ApexClass.Name;
-    }
-
-    private static Boolean createResultEnabledFor(String className) {
-        Map<String, QueueableJobSetting__mdt> settings = QueueableJobSettings.jobSettingByName;
-        return settings.get(QueueableManager.QUEUEABLE_JOB_SETTING_ALL)?.CreateResult__c == true ||
-            settings.get(className)?.CreateResult__c == true;
     }
 }

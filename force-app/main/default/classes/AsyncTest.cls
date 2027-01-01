@@ -8520,6 +8520,35 @@ private class AsyncTest implements Database.Batchable<SObject> {
     }
 
     @IsTest
+    private static void shouldKeepARetriedPageInTheChainAndTheRunOfItsPages() {
+        List<Account> source = new List<Account>();
+        for (Integer i = 1; i <= 6; i++) {
+            source.add(new Account(Name = 'P' + i));
+        }
+        QueueableJobSettings.jobSettingByName = resultsEnabledForAll();
+
+        Test.startTest();
+        Async.chunk(new RetryingChunkJob(), ChunkSource.of(source))
+            .chunkSize(2)
+            .retry(1)
+            .restoreStateOnRetry()
+            .enqueue();
+        Test.stopTest();
+
+        List<AsyncResult__c> pages = [
+            SELECT ChunkRunId__c, ChainId__c, RetryAttempts__c
+            FROM AsyncResult__c
+            ORDER BY ChunkPage__c
+        ];
+        Assert.areEqual(3, pages.size());
+        Assert.areEqual(1, pages[1].RetryAttempts__c, 'The second page ran twice.');
+        for (AsyncResult__c page : pages) {
+            Assert.areEqual(pages[0].ChainId__c, page.ChainId__c);
+            Assert.areEqual(pages[0].ChunkRunId__c, page.ChunkRunId__c);
+        }
+    }
+
+    @IsTest
     private static void shouldNumberAPrioritizedJobInTheOrderItRuns() {
         QueueableJobSettings.jobSettingByName = resultsEnabledForAll();
 

@@ -401,6 +401,40 @@ private class AsyncScheduleTest {
     }
 
     @IsTest
+    private static void shouldGiveEveryFireOfAScheduledChunkRunItsOwnRunId() {
+        createResultsForAllJobs();
+        insertAccounts(2);
+        ChunkSchedulable nightly = new ChunkSchedulable(
+            Async.chunk(new AccountPages(), accountQuery()).chunkSize(1)
+        );
+
+        Test.startTest();
+        nightly.execute(new FiredContext());
+        nightly.execute(new FiredContext());
+        Test.stopTest();
+
+        Map<String, Set<String>> chainIdsByRunId = new Map<String, Set<String>>();
+        for (AsyncResult__c page : [
+            SELECT ChunkRunId__c, ChainId__c
+            FROM AsyncResult__c
+            WHERE ChunkPage__c != NULL
+        ]) {
+            if (!chainIdsByRunId.containsKey(page.ChunkRunId__c)) {
+                chainIdsByRunId.put(page.ChunkRunId__c, new Set<String>());
+            }
+            chainIdsByRunId.get(page.ChunkRunId__c).add(page.ChainId__c);
+        }
+        Assert.areEqual(
+            2,
+            chainIdsByRunId.size(),
+            'Salesforce keeps the state of a scheduled class between fires, so the run id of the first fire must not carry into the second.'
+        );
+        for (Set<String> chainIdsOfOneRun : chainIdsByRunId.values()) {
+            Assert.areEqual(1, chainIdsOfOneRun.size(), 'One run is one chain.');
+        }
+    }
+
+    @IsTest
     private static void shouldPointToTheLatestRunOnly() {
         createResultsForAllJobs();
         QueueableSchedulable nightly = new QueueableSchedulable(Async.queueable(new NightlyJob()));

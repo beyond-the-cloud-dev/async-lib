@@ -68,12 +68,18 @@ What this install is and what it can do. No arguments.
 ### settings
 
 The org-wide switches as Async Lib resolves them, so the caller does not have to copy the rules. No
-arguments. The values come from the `All` record of `QueueableJobSetting__mdt`, and all three are
+arguments. The switches come from the `All` record of `QueueableJobSetting__mdt`, and all three are
 `false` when the org has no such record. A record of one class can still say otherwise for that
-class.
+class. `orgWideRecordExists` says whether the org has an `All` record at all, so a caller can tell
+"switched off" from "not set up yet" without read access to the settings type.
 
 ```json
-{ "trackSchedules": true, "createResult": true, "trackJobProgress": false }
+{
+    "trackSchedules": true,
+    "createResult": true,
+    "trackJobProgress": false,
+    "orgWideRecordExists": true
+}
 ```
 
 ### requeue

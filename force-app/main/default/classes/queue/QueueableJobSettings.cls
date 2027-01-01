@@ -65,6 +65,10 @@ public inherited sharing class QueueableJobSettings {
         return false;
     }
 
+    public static Boolean hasRecordForAllJobs() {
+        return jobSettingByName.containsKey(QueueableManager.QUEUEABLE_JOB_SETTING_ALL);
+    }
+
     public static Boolean isEveryJobDisabled() {
         return isTickedOnAnyRecordFor(null, QueueableJobSetting__mdt.IsDisabled__c);
     }

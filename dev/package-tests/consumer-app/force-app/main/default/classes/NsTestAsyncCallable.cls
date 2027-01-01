@@ -96,6 +96,7 @@ public class NsTestAsyncCallable {
         System.assertEquals(true, settings.get('trackSchedules'));
         System.assertEquals(true, settings.get('createResult'));
         System.assertEquals(false, settings.get('trackJobProgress'));
+        System.assertEquals(true, settings.get('orgWideRecordExists'));
     }
 
     @IsTest

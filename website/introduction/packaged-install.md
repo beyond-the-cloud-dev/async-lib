@@ -98,7 +98,9 @@ carries them. How they work is in [Deep Clone in Packages](/explanations/deep-cl
 
 `btcdev__AsyncResultAccess` grants read on `btcdev__AsyncResult__c` and every field on it, for
 admins and reports, and the `Async Jobs` component. The framework writes those records in system
-context and does not need it itself.
+context and does not need it itself. Another package that shows these records, such as Apex
+Fluently, grants its own app and tabs only: its users still need `btcdev__AsyncResultAccess` to
+see `btcdev__AsyncResult__c` and `btcdev__AsyncSchedule__c` records.
 
 `btcdev__AsyncTimelineViewer` grants the `Async Jobs` component and nothing else: the user sees
 the jobs of records they can read. Add `btcdev__AsyncTimelineErrorDetails` to also show why a job

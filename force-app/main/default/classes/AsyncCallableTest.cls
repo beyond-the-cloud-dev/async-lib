@@ -75,6 +75,33 @@ private class AsyncCallableTest {
     }
 
     @IsTest
+    private static void shouldSayThatTheOrgHasNoRecordForAllJobs() {
+        AsyncMock.jobSettings(
+            new List<QueueableJobSetting__mdt>{
+                new QueueableJobSetting__mdt(
+                    QueueableJobName__c = 'OneJobClass',
+                    CreateResult__c = true
+                )
+            }
+        );
+
+        Assert.areEqual(false, effectiveSettings().get('orgWideRecordExists'));
+    }
+
+    @IsTest
+    private static void shouldSayThatTheOrgHasARecordForAllJobsEvenWithEverySwitchOff() {
+        AsyncMock.jobSettings(
+            new List<QueueableJobSetting__mdt>{
+                new QueueableJobSetting__mdt(
+                    QueueableJobName__c = QueueableManager.QUEUEABLE_JOB_SETTING_ALL
+                )
+            }
+        );
+
+        Assert.areEqual(true, effectiveSettings().get('orgWideRecordExists'));
+    }
+
+    @IsTest
     private static void shouldIgnoreArgumentsOfTheSettingsAction() {
         AsyncMock.jobSettings(new List<QueueableJobSetting__mdt>());
 

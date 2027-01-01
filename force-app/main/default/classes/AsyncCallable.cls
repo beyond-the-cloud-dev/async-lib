@@ -118,6 +118,7 @@ global inherited sharing class AsyncCallable implements Callable {
             null,
             QueueableJobSetting__mdt.TrackJobProgress__c
         );
+        public Boolean orgWideRecordExists = QueueableJobSettings.hasRecordForAllJobs();
     }
 
     private class Requeue implements Action {

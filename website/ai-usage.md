@@ -35,7 +35,7 @@ Names below are for a source deploy. On a packaged install prefix every class wi
 | `Async.getCurrentQueueableChainState()` | `Async.QueueableChainState` | every job in the chain and what runs next |
 | `Async.getQueueableChainSchedulableId()` | `Id` | the scheduled job id when the chain started through the 50-job overflow path |
 | `Async.Backoff.fixed(m)` / `.exponential(m)` / `.exponentialWithJitter(m)` | `Backoff` | the same three as `Backoff.*`, safe to call inside a `QueueableJob` subclass |
-| `((Callable) Type.forName(namespace, 'AsyncCallable').newInstance()).call(action, args)` | JSON `String` | only for code that cannot compile against Async Lib (another package, tooling): `describe` (version, actions, namespace, object names, scheduler classes), `settings` (the org-wide `trackSchedules`, `createResult`, `trackJobProgress` as Async Lib resolves them), `requeue` (`resultIds`), `cleanupPreview` and `cleanup` (`failedOlderThanDays`, `othersOlderThanDays`, `scopeSize` for `cleanup`); see [AsyncCallable](/api/callable) |
+| `((Callable) Type.forName(namespace, 'AsyncCallable').newInstance()).call(action, args)` | JSON `String` | only for code that cannot compile against Async Lib (another package, tooling): `describe` (version, actions, namespace, object names, scheduler classes), `settings` (the org-wide `trackSchedules`, `createResult`, `trackJobProgress` as Async Lib resolves them, and `orgWideRecordExists`), `requeue` (`resultIds`), `cleanupPreview` and `cleanup` (`failedOlderThanDays`, `othersOlderThanDays`, `scopeSize` for `cleanup`); see [AsyncCallable](/api/callable) |
 
 ## Builders
 

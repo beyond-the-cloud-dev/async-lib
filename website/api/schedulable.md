@@ -574,6 +574,9 @@ List<AsyncResult__c> lastRun = [
 ];
 ```
 
+Every time the schedule fires is a run of its own. The pages of one chunk run, and their retries,
+share one `ChainId__c` and one `ChunkRunId__c`, and no two runs share either.
+
 ### Turning it on
 
 No rows are written until you turn it on: set `TrackSchedules__c` to `Yes` on the `All` record of
